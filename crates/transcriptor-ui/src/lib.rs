@@ -62,7 +62,7 @@ impl TranscriptorApp {
         }
     }
 
-    fn sidebar(&mut self, ctx: &egui::Context) {
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
         egui::SidePanel::left("main_navigation")
             .exact_width(224.0)
             .frame(
@@ -71,7 +71,7 @@ impl TranscriptorApp {
                     .inner_margin(egui::Margin::same(18))
                     .stroke(Stroke::new(1.0, BORDER)),
             )
-            .show(ctx, |ui| {
+            .show_inside(ui, |ui| {
                 ui.add_space(5.0);
                 ui.horizontal(|ui| {
                     ui.add(
@@ -148,7 +148,7 @@ impl TranscriptorApp {
             });
     }
 
-    fn top_bar(&self, ctx: &egui::Context) {
+    fn top_bar(&self, ui: &mut egui::Ui) {
         egui::TopBottomPanel::top("top_bar")
             .frame(
                 egui::Frame::new()
@@ -156,7 +156,7 @@ impl TranscriptorApp {
                     .inner_margin(egui::Margin::symmetric(26, 16))
                     .stroke(Stroke::new(1.0, BORDER)),
             )
-            .show(ctx, |ui| {
+            .show_inside(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(self.active_page.title()).size(19.0).strong().color(TEXT));
@@ -254,13 +254,12 @@ impl TranscriptorApp {
 
 impl eframe::App for TranscriptorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.sidebar(&ctx);
-        self.top_bar(&ctx);
+        self.sidebar(ui);
+        self.top_bar(ui);
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(26)))
-            .show(&ctx, |ui| {
+            .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
