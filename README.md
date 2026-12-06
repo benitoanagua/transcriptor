@@ -8,7 +8,7 @@ El repositorio está en proceso de reinicio de implementación para migrar a una
 
 La implementación anterior en .NET/Avalonia se ha retirado de esta rama de migración. Se conservan las especificaciones funcionales, casos de uso, flujos, requisitos de seguridad y documentación para guiar la nueva implementación.
 
-**Estado actual:** documentación y especificaciones; el nuevo código Rust todavía no ha comenzado.
+**Estado actual:** Fase 1 iniciada. Ya existe un workspace Rust con una ventana nativa eframe/egui y un primer shell visual navegable. La validación de compilación queda delegada al CI de Windows.
 
 ## Documentos principales
 
@@ -32,6 +32,16 @@ La implementación anterior en .NET/Avalonia se ha retirado de esta rama de migr
 - Cifrado autenticado de sesiones y protección de claves con DPAPI en Windows.
 - Compatibilidad y recuperación de sesiones existentes.
 - Consentimiento antes de grabar y controles explícitos de retención.
+
+## Primer prototipo
+
+El prototipo ejecutable está en `crates/transcriptor-app` y la interfaz en `crates/transcriptor-ui`. Para ejecutarlo con Rust estable:
+
+```powershell
+cargo run -p transcriptor-app
+```
+
+El primer shell incluye navegación entre Estudio, Biblioteca, Transcripciones, Ajustes y Registro. Las vistas que todavía no tienen motor muestran estados vacíos explícitos; no se simula captura ni transcripción real.
 
 ## Stack objetivo
 
