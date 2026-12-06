@@ -126,11 +126,14 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 **Aceptación:** contratos documentados y pruebas de referencia reproducibles.
 
 ### Fase 1 — Shell nativo
-- Crear workspace Cargo mínimo.
-- Arrancar ventana eframe/egui.
-- Implementar navegación, tema, layout adaptable y estados vacíos con datos ficticios.
+- [x] Crear workspace Cargo mínimo.
+- [x] Arrancar ventana eframe/egui.
+- [x] Implementar navegación, tema, layout adaptable y estados vacíos con datos ficticios.
+- [x] Añadir CI de Windows para cargo check y cargo test.
+- [ ] Confirmar compilación y pruebas verdes en GitHub Actions Windows.
+- [ ] Medir tamaño del binario y RAM inicial en un equipo Windows.
 
-**Aceptación:** ejecutable Windows x64; sin WebView; UI fluida; sin operaciones reales ni datos de usuario.
+**Aceptación:** ejecutable Windows x64; sin WebView; UI fluida; sin operaciones reales ni datos de usuario. La fase no se considera cerrada hasta que CI y validación local Windows estén verdes.
 
 ### Fase 2 — Biblioteca y transcripciones
 - Lectura segura de sesiones.
