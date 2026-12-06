@@ -63,15 +63,15 @@ impl TranscriptorApp {
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        egui::SidePanel::left("main_navigation")
-            .exact_width(224.0)
+        egui::Panel::left("main_navigation")
+            .exact_size(224.0)
             .frame(
                 egui::Frame::new()
                     .fill(SIDEBAR)
                     .inner_margin(egui::Margin::same(18))
                     .stroke(Stroke::new(1.0, BORDER)),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 ui.add_space(5.0);
                 ui.horizontal(|ui| {
                     ui.add(
@@ -149,7 +149,7 @@ impl TranscriptorApp {
     }
 
     fn top_bar(&self, ui: &mut egui::Ui) {
-        egui::TopBottomPanel::top("top_bar")
+        egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::new()
                     .fill(BG)
@@ -332,7 +332,7 @@ fn apply_theme(ctx: &egui::Context) {
     visuals.widgets.active.bg_fill = ACCENT;
     visuals.window_corner_radius = egui::CornerRadius::same(12);
     ctx.set_visuals(visuals);
-    ctx.style_mut(|style| {
+    ctx.style_mut_of(egui::Theme::Dark, |style| {
         style.spacing.item_spacing = Vec2::new(10.0, 9.0);
         style.spacing.button_padding = Vec2::new(10.0, 7.0);
         style.animation_time = 0.12;
