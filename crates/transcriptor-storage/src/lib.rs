@@ -169,6 +169,56 @@ impl<W: Write> EncryptedTrackWriter<W> {
 /// Streams authenticated plaintext blocks to a caller-owned temporary sink.
 /// The sink must not be published unless this function returns Ok: a later
 /// truncated or unauthenticated record invalidates the whole track.
+/// Atomic encrypted track writer. It creates a private temporary file in the
+/// destination directory and publishes the final name only after the authenticated
+/// final record and file flush have succeeded.
+pub struct AtomicTrackWriter {
+    writer: Option<EncryptedTrackWriter<tempfile::NamedTempFile>>,
+    final_path: std::path::PathBuf,
+}
+impl AtomicTrackWriter {
+    pub fn create(
+        final_path: impl AsRef<std::path::Path>,
+        key: DataKey,
+        identity: TrackIdentity,
+    ) -> Result<Self, ContainerError> {
+        use std::fs;
+        let final_path = final_path.as_ref().to_path_buf();
+        let parent = final_path.parent().ok_or(ContainerError::InvalidRecord)?;
+        if !parent.is_dir() {
+            return Err(ContainerError::Io(io::Error::new(
+                io::ErrorKind::NotFound, "track destination directory does not exist",
+            )));
+        }
+        match fs::symlink_metadata(&final_path) {
+            Ok(_) => return Err(ContainerError::Io(io::Error::new(
+                io::ErrorKind::AlreadyExists, "track destination already exists",
+            ))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(ContainerError::Io(error)),
+        }
+        let temporary = tempfile::Builder::new()
+            .prefix(".transcriptor-")
+            .suffix(".partial")
+            .tempfile_in(parent)?;
+        let writer = EncryptedTrackWriter::new(temporary, key, identity)?;
+        Ok(Self { writer: Some(writer), final_path })
+    }
+
+    pub fn write_audio(&mut self, bytes: &[u8]) -> Result<(), ContainerError> {
+        self.writer.as_mut().ok_or(ContainerError::InvalidRecord)?.write_audio(bytes)
+    }
+
+    /// Flushes and atomically publishes without replacing an existing destination.
+    pub fn finish(mut self) -> Result<std::path::PathBuf, ContainerError> {
+        let temporary = self.writer.take().ok_or(ContainerError::InvalidRecord)?.finish()?;
+        temporary.as_file().sync_all()?;
+        temporary.persist_noclobber(&self.final_path)
+            .map_err(|error| ContainerError::Io(error.error))?;
+        Ok(self.final_path.clone())
+    }
+}
+
 pub fn decrypt_to<R: Read, W: Write>(
     mut input: R,
     mut output: W,
@@ -244,6 +294,33 @@ mod tests {
         w.write_audio(bytes).unwrap();
         w.finish().unwrap()
     }
+    #[test]
+    fn atomic_writer_publishes_only_finished_encrypted_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("yo.trn");
+        let identity = TrackIdentity::new([0x11; 16], TrackKind::Microphone);
+        let mut writer = AtomicTrackWriter::create(&path, key(), identity).unwrap();
+        writer.write_audio(b"private audio").unwrap();
+        assert!(!path.exists());
+        let published = writer.finish().unwrap();
+        assert_eq!(published, path);
+        let encrypted = std::fs::read(&path).unwrap();
+        assert_eq!(decrypt_all(std::io::Cursor::new(encrypted), key()).unwrap(), b"private audio");
+    }
+
+    #[test]
+    fn atomic_writer_never_overwrites_existing_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("yo.trn");
+        std::fs::write(&path, b"keep").unwrap();
+        let identity = TrackIdentity::new([0x11; 16], TrackKind::Microphone);
+        assert!(matches!(
+            AtomicTrackWriter::create(&path, key(), identity),
+            Err(ContainerError::Io(ref error)) if error.kind() == std::io::ErrorKind::AlreadyExists
+        ));
+        assert_eq!(std::fs::read(path).unwrap(), b"keep");
+    }
+
     #[test]
     fn protected_key_envelope_round_trip_and_rejects_trailing_bytes() {
         let envelope = ProtectedKeyEnvelope::new(vec![1, 2, 3, 4]).unwrap();
