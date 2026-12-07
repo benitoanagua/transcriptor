@@ -764,7 +764,7 @@ mod tests {
 
     #[test]
     fn rejects_modified_session_track_or_audio_format_metadata() {
-        for (offset, mask) in [(17, 1), (33, 3), (34, 1)] {
+        for (offset, mask) in [(5, 1), (17, 1), (33, 3), (34, 1)] {
             let mut bytes = encrypted(b"audio!");
             bytes[offset] ^= mask;
             assert!(matches!(
