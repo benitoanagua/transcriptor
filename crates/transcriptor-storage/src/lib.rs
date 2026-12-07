@@ -201,7 +201,7 @@ impl<W: Write> EncryptedTrackWriter<W> {
         if self.failed { return Err(ContainerError::InvalidRecord); }
         let result = (|| {
             if bytes.is_empty() || bytes.len() > BLOCK_SIZE
-                || bytes.len() % self.audio_format().frame_bytes() != 0
+                || !bytes.len().is_multiple_of(self.audio_format().frame_bytes())
                 || self.last_timestamp_100ns.is_some_and(|last| timestamp_100ns < last)
             {
                 return Err(ContainerError::InvalidRecord);
@@ -311,7 +311,7 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
         if kind == DATA && report.last_timestamp_100ns.is_some_and(|last| timestamp < last) {
             return Err(ContainerError::InvalidRecord);
         }
-        if kind == DATA && (length == 0 || length % descriptor.format.frame_bytes() != 0) {
+        if kind == DATA && (length == 0 || !length.is_multiple_of(descriptor.format.frame_bytes())) {
             return Err(ContainerError::InvalidRecord);
         }
         let mut encrypted = vec![0; length + TAG_LEN];
@@ -746,8 +746,8 @@ mod tests {
         assert_eq!(decrypt_all(Cursor::new(empty), key()).unwrap(), Vec::<u8>::new());
 
         let mut writer = EncryptedTrackWriter::new(Vec::new(), key(), identity(), format()).unwrap();
-        writer.write_chunk(100, &vec![0x5a; BLOCK_SIZE]).unwrap();
-        writer.write_chunk(200, &vec![0x6b; 20]).unwrap();
+        writer.write_chunk(100, &[0x5a; BLOCK_SIZE]).unwrap();
+        writer.write_chunk(200, &[0x6b; 20]).unwrap();
         let expected = [vec![0x5a; BLOCK_SIZE], vec![0x6b; 20]].concat();
         assert_eq!(decrypt_all(Cursor::new(writer.finish().unwrap()), key()).unwrap(), expected);
     }
