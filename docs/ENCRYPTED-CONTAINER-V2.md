@@ -8,7 +8,7 @@ El crate `transcriptor-storage` introduce el primer formato de contenedor autent
 
 Todos los enteros de los registros se serializan little-endian, salvo el contador incluido en el nonce, que se serializa big-endian.
 
-### Cabecera fija (34 bytes)
+### Cabecera fija (41 bytes)
 
 | Offset | Tamaño | Campo |
 |---:|---:|---|
@@ -17,24 +17,28 @@ Todos los enteros de los registros se serializan little-endian, salvo el contado
 | 9 | 8 | Prefijo aleatorio de nonce por archivo |
 | 17 | 16 | UUID de sesión |
 | 33 | 1 | Pista: 1 = micrófono (`yo`), 2 = audio del sistema (`cliente`) |
+| 34 | 4 | Frecuencia de muestreo (Hz), little-endian |
+| 38 | 2 | Número de canales, little-endian |
+| 40 | 1 | Formato PCM: 1 = F32, 2 = I16, 3 = U16 |
 
 ### Registros
 
-Cada registro comienza con una cabecera de 9 bytes:
+Cada registro comienza con una cabecera de 17 bytes:
 
 | Tamaño | Campo |
 |---:|---|
 | 1 | Tipo: 1 = bloque de audio, 2 = final autenticado |
 | 4 | Secuencia consecutiva, little-endian |
+| 8 | Timestamp de captura QPC en unidades de 100 ns, little-endian (0 en el registro final) |
 | 4 | Longitud de texto claro, little-endian |
 
-El payload es AES-256-GCM: ciphertext seguido de un tag de 16 bytes. Los bloques de audio tienen como máximo 64 KiB. El registro final cifra un payload vacío y autentica el cierre del archivo.
+El payload es AES-256-GCM: ciphertext seguido de un tag de 16 bytes. Cada registro de audio representa un chunk PCM completo de como máximo 64 KiB y conserva su timestamp QPC. Los chunks deben estar alineados al tamaño de frame (`canales × bytes_por_muestra`) y sus timestamps no pueden retroceder. El registro final cifra un payload vacío y usa timestamp cero para autenticar el cierre del archivo.
 
 ### Nonce y AAD
 
 El nonce de 96 bits concatena el prefijo aleatorio de 64 bits de la cabecera y la secuencia de 32 bits big-endian. La secuencia no se reinicia ni se reutiliza dentro de un archivo. Cada archivo requiere una clave AES-256 aleatoria e independiente.
 
-El AAD de cada registro concatena la cabecera completa del archivo y la cabecera completa del registro. Esto autentica versión, prefijo, UUID de sesión, identidad de pista, tipo, orden y longitud, además del contenido cifrado.
+El AAD de cada registro concatena la cabecera completa del archivo y la cabecera completa del registro. Esto autentica versión, prefijo, UUID de sesión, identidad de pista, frecuencia, canales, formato PCM, timestamp, tipo, orden y longitud, además del contenido cifrado.
 
 ## Reglas de lectura
 
@@ -54,15 +58,15 @@ La clave de cada archivo debe generarse con CSPRNG, mantenerse separada por pist
 
 ## Recuperación
 
-El lector estricto actual rechaza archivos sin marcador final. La recuperación futura deberá escanear registros completos y autenticados, conservar únicamente el prefijo verificable como sesión incompleta y nunca convertir automáticamente ese prefijo en una sesión completa. El descifrado incremental escribe a un destino temporal; ese destino no debe publicarse ni utilizarse si la función devuelve error. `AtomicTrackWriter` escribe en un temporal del mismo directorio, sincroniza el archivo y publica el nombre final sin reemplazar un destino existente. Si se abandona antes de `finish`, el temporal se elimina al cerrar el objeto. Un tag inválido en un registro intermedio es corrupción, no un final normal.
+El lector estricto actual rechaza archivos sin marcador final. La recuperación futura deberá escanear registros completos y autenticados, conservar únicamente el prefijo verificable como sesión incompleta y nunca convertir automáticamente ese prefijo en una sesión completa. El descifrado incremental expone `decrypt_chunks`, que entrega a cada consumidor el timestamp original y el PCM autenticado; `decrypt_to` es una comodidad para concatenar PCM cuando no se necesita retener timestamps. El destino temporal no debe publicarse ni utilizarse si la función devuelve error. `AtomicTrackWriter` escribe en un temporal del mismo directorio, sincroniza el archivo y publica el nombre final sin reemplazar un destino existente. Si se abandona antes de `finish`, el temporal se elimina al cerrar el objeto. Un tag inválido en un registro intermedio es corrupción, no un final normal.
 
 ## Estado de integración
 
 - [x] Primitiva AES-256-GCM por bloques de 64 KiB.
 - [x] Nonce por archivo + secuencia monotónica por registro.
-- [x] AAD que cubre cabecera, UUID de sesión, identidad de pista y metadatos de registro.
+- [x] AAD que cubre cabecera, UUID de sesión, identidad de pista, formato PCM y metadatos timestamp/registro.
 - [x] Marcador final autenticado para detectar truncamiento.
-- [x] Pruebas de round-trip, clave incorrecta, alteración de audio y metadatos, truncamiento y datos posteriores al final.
+- [x] Pruebas de round-trip, timestamps QPC, formatos PCM, clave incorrecta, alteración de audio/metadatos, truncamiento y datos posteriores al final.
 - [x] DPAPI CurrentUser sin alcance LocalMachine ni UI interactiva.
 - [x] Sobre de clave versionado `TRNKEY02`, con validación estricta de longitud.
 - [ ] Política de entropía opcional ligada al identificador de sesión/pista.
@@ -71,6 +75,7 @@ El lector estricto actual rechaza archivos sin marcador final. La recuperación 
 - [x] Coordinador de dos pistas: crea `.recording-incomplete` antes de escribir y solo lo elimina después de finalizar ambos contenedores.
 - [ ] Sincronización durable del directorio y recuperación transaccional tras caída entre el cierre de las pistas y la eliminación del marcador.
 - [x] Primitiva de recuperación de prefijos completos autenticados como sesiones incompletas.
+- [x] Persistencia de timestamp QPC por chunk y descriptor PCM autenticado por pista.
 - [x] Marcador `.recording-incomplete` coordinado con la finalización de ambas pistas.
 - [ ] Integración de recuperación con biblioteca y reanudación de sesión.
 - [ ] ACL NTFS y rechazo de reparse points.
