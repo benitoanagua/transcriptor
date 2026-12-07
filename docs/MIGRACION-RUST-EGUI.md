@@ -50,7 +50,7 @@ No asumir que cpal resuelve por sí solo la captura loopback de WASAPI. La captu
     Cargo.toml
     crates/
       transcriptor-app/       # composición y ciclo de vida
-      transcriptor-ui/        # egui: shell, vistas, componentes y tema
+      transcriptor-ui/        # egui: shell y vistas con widgets estándar
       transcriptor-core/      # dominio y casos de uso
       transcriptor-audio/     # contratos de captura y reproducción
       transcriptor-windows/   # WASAPI, loopback, DPAPI y ACL NTFS
@@ -92,7 +92,7 @@ La nueva aplicación debe reconocer las carpetas y nombres de sesión actuales, 
 
 ## 7. UX objetivo
 
-La nueva UI debe ser compacta y centrada en el trabajo:
+La nueva UI debe usar egui vanilla y centrarse en el trabajo. No se deben definir temas propios, paletas, colores, tipografías, tamaños de texto, bordes, radios, sombras, estilos de botones ni espaciados globales. Usar los widgets, layouts, contenedores y estilos predeterminados de egui. Solo se permiten los elementos estructurales necesarios para organizar las vistas y los controles funcionales.
 
 - Navegación persistente: Estudio, Biblioteca, Transcripciones, Ajustes y Registro.
 - Estudio: estado de captura, micrófono, audio del sistema, niveles, temporizador y transporte.
@@ -130,7 +130,7 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 ### Fase 1 — Shell nativo
 - [x] Crear workspace Cargo mínimo.
 - [x] Arrancar ventana eframe/egui.
-- [x] Implementar navegación, tema, layout adaptable y estados vacíos.
+- [x] Implementar navegación y vistas con widgets y valores predeterminados de egui.
 - [x] Añadir CI con Clippy, cargo check y cargo test.
 - [x] Confirmar CI verde en GitHub Actions para la rama de migración.
 - [ ] Medir tamaño del binario y RAM inicial en un equipo Windows.
