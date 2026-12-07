@@ -145,6 +145,7 @@ impl AudioInputCapture {
                             samples,
                             sample_rate,
                             channels,
+                            timestamp_100ns: None,
                         });
                     },
                     error_callback,
@@ -163,6 +164,7 @@ impl AudioInputCapture {
                             samples,
                             sample_rate,
                             channels,
+                            timestamp_100ns: None,
                         });
                     },
                     error_callback,
@@ -347,7 +349,7 @@ fn wasapi_loopback_worker(
     }
 
     let setup = wasapi_setup_loopback();
-    let (mut client, capture, info) = match setup {
+    let (client, capture, info) = match setup {
         Ok(setup) => setup,
         Err(error) => {
             let _ = startup.send(Err(error));
@@ -358,6 +360,8 @@ fn wasapi_loopback_worker(
 
     if startup.send(Ok(info)).is_err() {
         let _ = client.stop_stream();
+        drop(capture);
+        drop(client);
         wasapi::deinitialize();
         return;
     }
