@@ -9,7 +9,7 @@ repository.workspace = true
 aes-gcm = "0.10.3"
 rand = "0.8.5"
 zeroize = "1.8.1"
+tempfile = "3.23.0"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
-tempfile = "3.23.0"
