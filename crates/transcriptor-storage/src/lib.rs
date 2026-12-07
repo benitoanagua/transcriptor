@@ -262,9 +262,9 @@ mod tests {
     }
     #[test]
     fn rejects_modified_session_or_track_metadata() {
-        for offset in [17, 33] {
+        for (offset, mask) in [(17, 1), (33, 3)] {
             let mut bytes = encrypted(b"audio");
-            bytes[offset] ^= 1;
+            bytes[offset] ^= mask;
             assert!(matches!(
                 decrypt_all(Cursor::new(bytes), key()),
                 Err(ContainerError::Authentication)
