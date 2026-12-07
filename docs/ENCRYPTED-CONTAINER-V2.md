@@ -54,7 +54,7 @@ La clave de cada archivo debe generarse con CSPRNG, mantenerse separada por pist
 
 ## Recuperación
 
-El lector estricto actual rechaza archivos sin marcador final. La recuperación futura deberá escanear registros completos y autenticados, conservar únicamente el prefijo verificable como sesión incompleta y nunca convertir automáticamente ese prefijo en una sesión completa. El descifrado incremental escribe a un destino temporal; ese destino no debe publicarse ni utilizarse si la función devuelve error. Un tag inválido en un registro intermedio es corrupción, no un final normal.
+El lector estricto actual rechaza archivos sin marcador final. La recuperación futura deberá escanear registros completos y autenticados, conservar únicamente el prefijo verificable como sesión incompleta y nunca convertir automáticamente ese prefijo en una sesión completa. El descifrado incremental escribe a un destino temporal; ese destino no debe publicarse ni utilizarse si la función devuelve error. `AtomicTrackWriter` escribe en un temporal del mismo directorio, sincroniza el archivo y publica el nombre final sin reemplazar un destino existente. Si se abandona antes de `finish`, el temporal se elimina al cerrar el objeto. Un tag inválido en un registro intermedio es corrupción, no un final normal.
 
 ## Estado de integración
 
@@ -66,8 +66,9 @@ El lector estricto actual rechaza archivos sin marcador final. La recuperación 
 - [x] DPAPI CurrentUser sin alcance LocalMachine ni UI interactiva.
 - [x] Sobre de clave versionado `TRNKEY02`, con validación estricta de longitud.
 - [ ] Política de entropía opcional ligada al identificador de sesión/pista.
-- [ ] Writers independientes para `yo.trn` y `cliente.trn`.
-- [ ] Escritura atómica y política de flush/fsync.
+- [x] Primitiva writer reutilizable con identidad autenticada de sesión/pista; integración de los dos writers con el coordinador pendiente.
+- [x] Writer de pista con temporal en el mismo directorio, `sync_all` y publicación sin sobrescribir un destino existente.
+- [ ] Finalización transaccional conjunta de ambas pistas y sincronización durable del directorio.
 - [ ] Recuperación de prefijos autenticados como sesiones incompletas.
 - [ ] ACL NTFS y rechazo de reparse points.
 - [ ] Integración con CaptureCoordinator y cierre coordinado de dos pistas.
