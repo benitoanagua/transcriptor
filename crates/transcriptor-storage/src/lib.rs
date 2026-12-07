@@ -166,6 +166,99 @@ impl<W: Write> EncryptedTrackWriter<W> {
     }
 }
 
+/// Result of scanning a crash-interrupted encrypted track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecoveryReport {
+    pub plaintext_bytes: u64,
+    pub authenticated_audio_records: u32,
+    /// True only when an authenticated final record was found and EOF followed it.
+    pub complete: bool,
+}
+
+/// Recovers only the consecutive authenticated prefix of a track.
+///
+/// A missing or partially written tail returns complete = false. A complete
+/// record with an invalid authentication tag, invalid sequence, or invalid
+/// metadata is corruption and returns an error. The caller must keep output in
+/// a recovery temporary and mark its session incomplete unless complete is true.
+pub fn recover_authenticated_prefix<R: Read, W: Write>(
+    mut input: R,
+    mut output: W,
+    key: DataKey,
+) -> Result<RecoveryReport, ContainerError> {
+    let mut header = [0; HEADER_LEN];
+    input.read_exact(&mut header)?;
+    if &header[..8] != MAGIC || header[8] != 2 || !matches!(header[33], 1 | 2) {
+        return Err(ContainerError::InvalidHeader);
+    }
+    let cipher = key.cipher();
+    let mut expected = 0_u32;
+    let mut report = RecoveryReport {
+        plaintext_bytes: 0,
+        authenticated_audio_records: 0,
+        complete: false,
+    };
+    loop {
+        let mut record = [0; RECORD_LEN];
+        match read_record_header(&mut input, &mut record) {
+            Ok(false) => { output.flush()?; return Ok(report); }
+            Ok(true) => {}
+            Err(ContainerError::Truncated) => { output.flush()?; return Ok(report); }
+            Err(error) => return Err(error),
+        }
+        let kind = record[0];
+        let sequence = u32::from_le_bytes(record[1..5].try_into().expect("fixed slice"));
+        let length = u32::from_le_bytes(record[5..9].try_into().expect("fixed slice")) as usize;
+        if sequence != expected { return Err(ContainerError::InvalidSequence); }
+        if length > BLOCK_SIZE || (kind == FINAL && length != 0) || (kind != DATA && kind != FINAL) {
+            return Err(ContainerError::InvalidRecord);
+        }
+        let mut encrypted = vec![0; length + TAG_LEN];
+        if let Err(error) = input.read_exact(&mut encrypted) {
+            if error.kind() == io::ErrorKind::UnexpectedEof {
+                output.flush()?;
+                return Ok(report);
+            }
+            return Err(ContainerError::Io(error));
+        }
+        let associated = aad(&header, &record);
+        let nonce_value = nonce(&header, sequence);
+        let plaintext = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
+            .map_err(|_| ContainerError::Authentication)?;
+        if kind == FINAL {
+            let mut trailing = [0; 1];
+            if input.read(&mut trailing)? != 0 { return Err(ContainerError::TrailingData); }
+            report.complete = true;
+            output.flush()?;
+            return Ok(report);
+        }
+        if plaintext.len() != length { return Err(ContainerError::InvalidRecord); }
+        output.write_all(&plaintext)?;
+        report.plaintext_bytes = report.plaintext_bytes
+            .checked_add(length as u64).ok_or(ContainerError::InvalidRecord)?;
+        report.authenticated_audio_records = report.authenticated_audio_records
+            .checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
+        expected = expected.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
+    }
+}
+
+fn read_record_header<R: Read>(
+    input: &mut R,
+    record: &mut [u8; RECORD_LEN],
+) -> Result<bool, ContainerError> {
+    let mut offset = 0;
+    while offset < RECORD_LEN {
+        match input.read(&mut record[offset..]) {
+            Ok(0) if offset == 0 => return Ok(false),
+            Ok(0) => return Err(ContainerError::Truncated),
+            Ok(count) => offset += count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(ContainerError::Io(error)),
+        }
+    }
+    Ok(true)
+}
+
 /// Streams authenticated plaintext blocks to a caller-owned temporary sink.
 /// The sink must not be published unless this function returns Ok: a later
 /// truncated or unauthenticated record invalidates the whole track.
@@ -337,6 +430,27 @@ mod tests {
             assert_eq!(decrypt_all(Cursor::new(encrypted(&bytes)), key()).unwrap(), bytes);
         }
     }
+    #[test]
+    fn recovery_returns_authenticated_prefix_as_incomplete_without_final_record() {
+        let complete = encrypted(b"recoverable audio");
+        let truncated = &complete[..complete.len() - (RECORD_LEN + TAG_LEN)];
+        let mut recovered = Vec::new();
+        let report = recover_authenticated_prefix(Cursor::new(truncated), &mut recovered, key()).unwrap();
+        assert!(!report.complete);
+        assert_eq!(report.plaintext_bytes, b"recoverable audio".len() as u64);
+        assert_eq!(recovered, b"recoverable audio");
+    }
+
+    #[test]
+    fn recovery_rejects_a_complete_record_with_bad_authentication() {
+        let mut bytes = encrypted(b"corrupted audio");
+        bytes[HEADER_LEN + RECORD_LEN] ^= 1;
+        assert!(matches!(
+            recover_authenticated_prefix(Cursor::new(bytes), Vec::new(), key()),
+            Err(ContainerError::Authentication)
+        ));
+    }
+
     #[test]
     fn rejects_modified_session_or_track_metadata() {
         for (offset, mask) in [(17, 1), (33, 3)] {
