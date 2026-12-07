@@ -1,9 +1,19 @@
 # Migración de Transcriptor a Rust + egui
 
-**Estado:** migración activa; shell nativo, dominio de sesiones y adaptadores iniciales CPAL/WASAPI implementados. La coordinación dual está en el PR #73.  
+**Estado:** migración activa; shell nativo, dominio de sesiones, captura dual coordinada y línea temporal QPC compartida integrados en `main`. El almacenamiento cifrado v2 está en desarrollo en el PR #75.  
 **Objetivo de plataforma:** Windows 11 x64.  
 **Interfaz objetivo:** egui con eframe.  
 **Principio rector:** aplicación de escritorio nativa, local-first y sin WebView.
+
+## Estado de implementación (7 de diciembre de 2026)
+
+- Integrado en `main`: captura CPAL + WASAPI coordinada, colas acotadas, parada conjunta ante fallos y estado de sesión incompleta.
+- Integrado en `main`: timestamps CPAL/WASAPI en dominio QPC compartido y mapeo temporal entre pistas. CI de PR #74 pasó Clippy, compilación y tests antes de fusionarse.
+- En PR #75: crate `transcriptor-storage` con AES-256-GCM por bloques de 64 KiB, identidad de sesión/pista autenticada en AAD, marcador final autenticado, protección DPAPI CurrentUser, sobre de clave versionado, writer atómico por pista, recuperación de prefijos autenticados y marcador de sesión incompleta para las dos pistas.
+- Pendiente: validar el PR #75 en CI del HEAD actual, ACL NTFS, rechazo robusto de reparse points, recuperación integrada con biblioteca, sincronización durable del directorio, UI y pruebas con dispositivos/hardware reales.
+- La grabación sigue deshabilitada hasta completar la validación de seguridad y hardware.
+
+Detalle del contenedor: [ENCRYPTED-CONTAINER-V2.md](ENCRYPTED-CONTAINER-V2.md).
 
 ## 1. Objetivo
 
