@@ -1,56 +1,61 @@
 # Transcriptor
 
-Aplicación de escritorio local-first para grabar llamadas y transcribir audio en Windows, con privacidad por diseño y procesamiento local.
+Aplicación de escritorio **local-first para Windows**, migrada a Rust con una interfaz nativa egui/eframe. El objetivo es capturar micrófono y audio del sistema en pistas separadas, proteger las sesiones localmente y transcribirlas con Whisper.cpp sin enviar audio a servicios remotos.
 
-## Nueva etapa: Rust + egui
+> **Estado de desarrollo:** migración activa. El shell egui, el dominio de sesiones y los adaptadores iniciales CPAL/WASAPI están en el repositorio. La coordinación de ambas capturas se está incorporando en el [PR #73](https://github.com/benitoanagua/transcriptor/pull/73). La persistencia cifrada, la sincronización temporal validada y la integración de la grabación en la UI todavía no están terminadas. El botón de grabación permanece deshabilitado.
 
-El repositorio está en proceso de reinicio de implementación para migrar a una aplicación nativa escrita en Rust, usando **egui + eframe**. No se utilizará WebView, Electron ni frontend web embebido.
+## Workspace
 
-La implementación anterior en .NET/Avalonia se ha retirado de esta rama de migración. Se conservan las especificaciones funcionales, casos de uso, flujos, requisitos de seguridad y documentación para guiar la nueva implementación.
+- `transcriptor-app`: composición y arranque de la aplicación.
+- `transcriptor-ui`: interfaz nativa egui/eframe.
+- `transcriptor-core`: ciclo de vida y reglas de sesión.
+- `transcriptor-audio`: inventario y adaptadores de captura CPAL/WASAPI.
 
-**Estado actual:** Fase 1 iniciada. Ya existe un workspace Rust con una ventana nativa eframe/egui y un primer shell visual navegable. La validación de compilación queda delegada al CI de Windows.
+No se mantienen implementaciones paralelas de Avalonia/.NET dentro del workspace Rust.
 
-## Documentos principales
+## Ejecutar
 
-- [Especificación de migración Rust + egui](docs/MIGRACION-RUST-EGUI.md)
-- [Requisitos](docs/especificacion/01-requisitos.md)
-- [Casos de uso](docs/especificacion/02-casos-de-uso.md)
-- [Flujos y estados](docs/especificacion/03-flujos-y-estados.md)
-- [UX/UI de referencia](docs/especificacion/04-ux-ui-spectrum.md)
-- [Componentes de referencia](docs/especificacion/spectrum2-componentes.md)
-- [Trazabilidad](docs/especificacion/trazabilidad.md)
-- [Seguridad](docs/SECURITY.md)
-- [Validación de hardware](docs/HARDWARE-VALIDATION.md)
-- [Arquitectura anterior — referencia histórica](docs/ARCHITECTURE.md)
-- [Historial de cambios](CHANGELOG.md)
-
-## Principios del producto
-
-- Captura independiente de micrófono y audio del sistema.
-- Transcripción local mediante whisper.cpp.
-- Sin subida de audio a servicios en la nube.
-- Cifrado autenticado de sesiones y protección de claves con DPAPI en Windows.
-- Compatibilidad y recuperación de sesiones existentes.
-- Consentimiento antes de grabar y controles explícitos de retención.
-
-## Primer prototipo
-
-El prototipo ejecutable está en `crates/transcriptor-app` y la interfaz en `crates/transcriptor-ui`. Para ejecutarlo con Rust estable:
+Con Rust estable y toolchain de Windows:
 
 ```powershell
 cargo run -p transcriptor-app
 ```
 
-El primer shell incluye navegación entre Estudio, Biblioteca, Transcripciones, Ajustes y Registro. Las vistas que todavía no tienen motor muestran estados vacíos explícitos; no se simula captura ni transcripción real.
+## Validar
 
-## Stack objetivo
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo check --workspace
+cargo test --workspace
+```
 
-- Rust estable
-- egui + eframe
-- APIs nativas de Windows para WASAPI, DPAPI y ACL NTFS
-- whisper.cpp local
+La CI ejecuta Clippy, check y tests en Windows. Esto comprueba compilación y pruebas automatizadas; no sustituye la validación con micrófono y endpoint WASAPI físicos.
 
-Las decisiones y fases están detalladas en [docs/MIGRACION-RUST-EGUI.md](docs/MIGRACION-RUST-EGUI.md).
+## Documentación
+
+- [Plan de migración y fases](docs/MIGRACION-RUST-EGUI.md)
+- [Arquitectura Rust actual](docs/ARCHITECTURE-RUST.md)
+- [Requisitos](docs/especificacion/01-requisitos.md)
+- [Casos de uso](docs/especificacion/02-casos-de-uso.md)
+- [Flujos y estados](docs/especificacion/03-flujos-y-estados.md)
+- [UX/UI de referencia](docs/especificacion/04-ux-ui-spectrum.md)
+- [Trazabilidad](docs/especificacion/trazabilidad.md)
+- [Seguridad y estado real de implementación](docs/SECURITY.md)
+- [Validación de hardware pendiente](docs/HARDWARE-VALIDATION.md)
+- [Contribuir](CONTRIBUTING.md)
+- [Historial de cambios](CHANGELOG.md)
+
+La documentación de la implementación anterior se conserva únicamente como referencia histórica; no describe el runtime ni los comandos de desarrollo actuales.
+
+## Principios
+
+- Captura independiente de micrófono y audio del sistema.
+- Procesamiento y transcripción locales.
+- No habilitar la grabación si la coordinación de pistas falla.
+- No presentar sesiones parciales como completas.
+- No persistir audio sin el diseño de almacenamiento cifrado aprobado.
+- No afirmar compatibilidad ni rendimiento sin pruebas reproducibles.
 
 ## Licencia
 
