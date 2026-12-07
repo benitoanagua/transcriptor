@@ -100,13 +100,20 @@ impl<W: Write> EncryptedTrackWriter<W> {
     }
 }
 
-pub fn decrypt_all<R: Read>(mut input: R, key: DataKey) -> Result<Vec<u8>, ContainerError> {
+/// Streams authenticated plaintext blocks to a caller-owned temporary sink.
+/// The sink must not be published unless this function returns Ok: a later
+/// truncated or unauthenticated record invalidates the whole track.
+pub fn decrypt_to<R: Read, W: Write>(
+    mut input: R,
+    mut output: W,
+    key: DataKey,
+) -> Result<u64, ContainerError> {
     let mut header = [0; HEADER_LEN];
     input.read_exact(&mut header)?;
     if &header[..8] != MAGIC || header[8] != 2 { return Err(ContainerError::InvalidHeader); }
     let cipher = key.cipher();
     let mut expected = 0_u32;
-    let mut output = Vec::new();
+    let mut total = 0_u64;
     loop {
         let mut rec = [0; RECORD_LEN];
         input.read_exact(&mut rec)?;
@@ -119,22 +126,32 @@ pub fn decrypt_all<R: Read>(mut input: R, key: DataKey) -> Result<Vec<u8>, Conta
         }
         let mut encrypted = vec![0; len + TAG_LEN];
         input.read_exact(&mut encrypted)?;
-        let aad = aad(&header, &rec);
-        let nonce = nonce(&header, seq);
-        let plain = cipher.decrypt(&nonce, Payload { msg: &encrypted, aad: &aad })
+        let associated = aad(&header, &rec);
+        let nonce_value = nonce(&header, seq);
+        let plain = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
             .map_err(|_| ContainerError::Authentication)?;
         if kind == FINAL {
             let mut extra = [0; 1];
-            return match input.read(&mut extra)? {
-                0 => Ok(output),
-                _ => Err(ContainerError::TrailingData),
-            };
+            match input.read(&mut extra)? {
+                0 => { output.flush()?; return Ok(total); }
+                _ => return Err(ContainerError::TrailingData),
+            }
         }
         if plain.len() != len { return Err(ContainerError::InvalidRecord); }
-        output.extend_from_slice(&plain);
+        output.write_all(&plain)?;
+        total = total.checked_add(len as u64).ok_or(ContainerError::InvalidRecord)?;
         expected = expected.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
     }
 }
+
+/// Convenience helper for tests and small payloads. Production callers should
+/// use decrypt_to with a protected temporary file and publish it only on success.
+pub fn decrypt_all<R: Read>(input: R, key: DataKey) -> Result<Vec<u8>, ContainerError> {
+    let mut output = Vec::new();
+    decrypt_to(input, &mut output, key)?;
+    Ok(output)
+}
+
 fn nonce(header: &[u8; HEADER_LEN], seq: u32) -> Nonce {
     let mut n = [0; 12];
     n[..8].copy_from_slice(&header[9..17]);
