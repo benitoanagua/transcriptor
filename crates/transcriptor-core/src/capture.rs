@@ -230,7 +230,8 @@ impl CaptureCoordinator {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(not(target_os = "windows"))]
+    use super::{CaptureCoordinator, CaptureCoordinatorError};
 
     #[cfg(not(target_os = "windows"))]
     #[test]
