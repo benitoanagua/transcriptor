@@ -249,18 +249,17 @@ impl<W: Write> EncryptedTrackWriter<W> {
 /// Result of scanning a crash-interrupted encrypted track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecoveryReport {
+    pub descriptor: TrackDescriptor,
     pub plaintext_bytes: u64,
     pub authenticated_audio_records: u32,
+    pub last_timestamp_100ns: Option<u64>,
     /// True only when an authenticated final record was found and EOF followed it.
     pub complete: bool,
 }
 
-/// Recovers only the consecutive authenticated prefix of a track.
-///
-/// A missing or partially written tail returns complete = false. A complete
-/// record with an invalid authentication tag, invalid sequence, or invalid
-/// metadata is corruption and returns an error. The caller must keep output in
-/// a recovery temporary and mark its session incomplete unless complete is true.
+/// Recovers only the consecutive authenticated prefix of a track. A missing or
+/// partially written tail returns complete = false. Invalid authentication,
+/// sequence, timestamp or metadata is corruption and returns an error.
 pub fn recover_authenticated_prefix<R: Read, W: Write>(
     mut input: R,
     mut output: W,
@@ -268,14 +267,14 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
 ) -> Result<RecoveryReport, ContainerError> {
     let mut header = [0; HEADER_LEN];
     input.read_exact(&mut header)?;
-    if &header[..8] != MAGIC || header[8] != 2 || !matches!(header[33], 1 | 2) {
-        return Err(ContainerError::InvalidHeader);
-    }
+    let descriptor = parse_header(&header)?;
     let cipher = key.cipher();
     let mut expected = 0_u32;
     let mut report = RecoveryReport {
+        descriptor,
         plaintext_bytes: 0,
         authenticated_audio_records: 0,
+        last_timestamp_100ns: None,
         complete: false,
     };
     loop {
@@ -288,9 +287,18 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
         }
         let kind = record[0];
         let sequence = u32::from_le_bytes(record[1..5].try_into().expect("fixed slice"));
-        let length = u32::from_le_bytes(record[5..9].try_into().expect("fixed slice")) as usize;
+        let timestamp = u64::from_le_bytes(record[5..13].try_into().expect("fixed slice"));
+        let length = u32::from_le_bytes(record[13..17].try_into().expect("fixed slice")) as usize;
         if sequence != expected { return Err(ContainerError::InvalidSequence); }
-        if length > BLOCK_SIZE || (kind == FINAL && length != 0) || (kind != DATA && kind != FINAL) {
+        if length > BLOCK_SIZE || (kind == FINAL && (length != 0 || timestamp != 0))
+            || (kind != DATA && kind != FINAL)
+        {
+            return Err(ContainerError::InvalidRecord);
+        }
+        if kind == DATA && report.last_timestamp_100ns.is_some_and(|last| timestamp < last) {
+            return Err(ContainerError::InvalidRecord);
+        }
+        if kind == DATA && (length == 0 || length % descriptor.format.frame_bytes() != 0) {
             return Err(ContainerError::InvalidRecord);
         }
         let mut encrypted = vec![0; length + TAG_LEN];
@@ -320,6 +328,7 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
             .checked_add(length as u64).ok_or(ContainerError::InvalidRecord)?;
         report.authenticated_audio_records = report.authenticated_audio_records
             .checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
+        report.last_timestamp_100ns = Some(timestamp);
         expected = expected.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
     }
 }
@@ -470,52 +479,91 @@ impl DualTrackWriter {
     }
 }
 
-/// Streams authenticated plaintext blocks to a caller-owned temporary sink.
-/// The sink must not be published unless this function returns Ok: a later
-/// truncated or unauthenticated record invalidates the whole track.
-pub fn decrypt_to<R: Read, W: Write>(
+/// Authenticated summary returned after a track has been fully decrypted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecryptionReport {
+    pub descriptor: TrackDescriptor,
+    pub plaintext_bytes: u64,
+    pub audio_records: u32,
+    pub last_timestamp_100ns: Option<u64>,
+}
+
+/// Streams authenticated chunks to a caller-owned temporary sink. Each callback
+/// receives its original QPC timestamp and PCM bytes. The sink must not be
+/// published unless this function returns Ok: a later bad record invalidates it.
+pub fn decrypt_chunks<R: Read, F>(
     mut input: R,
+    key: DataKey,
+    mut on_chunk: F,
+) -> Result<DecryptionReport, ContainerError>
+where
+    F: FnMut(AudioChunkMetadata, &[u8]) -> Result<(), ContainerError>,
+{
+    let mut header = [0; HEADER_LEN];
+    input.read_exact(&mut header)?;
+    let descriptor = parse_header(&header)?;
+    let cipher = key.cipher();
+    let mut expected = 0_u32;
+    let mut report = DecryptionReport {
+        descriptor,
+        plaintext_bytes: 0,
+        audio_records: 0,
+        last_timestamp_100ns: None,
+    };
+    loop {
+        let mut record = [0; RECORD_LEN];
+        input.read_exact(&mut record)?;
+        let kind = record[0];
+        let sequence = u32::from_le_bytes(record[1..5].try_into().expect("fixed slice"));
+        let timestamp = u64::from_le_bytes(record[5..13].try_into().expect("fixed slice"));
+        let length = u32::from_le_bytes(record[13..17].try_into().expect("fixed slice")) as usize;
+        if sequence != expected { return Err(ContainerError::InvalidSequence); }
+        if length > BLOCK_SIZE || (kind == FINAL && (length != 0 || timestamp != 0))
+            || (kind != DATA && kind != FINAL)
+        {
+            return Err(ContainerError::InvalidRecord);
+        }
+        if kind == DATA && report.last_timestamp_100ns.is_some_and(|last| timestamp < last) {
+            return Err(ContainerError::InvalidRecord);
+        }
+        if kind == DATA && (length == 0 || length % descriptor.format.frame_bytes() != 0) {
+            return Err(ContainerError::InvalidRecord);
+        }
+        let mut encrypted = vec![0; length + TAG_LEN];
+        input.read_exact(&mut encrypted)?;
+        let associated = aad(&header, &record);
+        let nonce_value = nonce(&header, sequence);
+        let mut plaintext = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
+            .map_err(|_| ContainerError::Authentication)?;
+        if kind == FINAL {
+            let mut trailing = [0; 1];
+            if input.read(&mut trailing)? != 0 { return Err(ContainerError::TrailingData); }
+            return Ok(report);
+        }
+        let callback_result = on_chunk(AudioChunkMetadata { sequence, timestamp_100ns: timestamp }, &plaintext);
+        plaintext.zeroize();
+        callback_result?;
+        report.plaintext_bytes = report.plaintext_bytes
+            .checked_add(length as u64).ok_or(ContainerError::InvalidRecord)?;
+        report.audio_records = report.audio_records
+            .checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
+        report.last_timestamp_100ns = Some(timestamp);
+        expected = expected.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
+    }
+}
+
+/// Convenience writer for consumers that need concatenated PCM after validating
+/// the complete container. Timestamp-aware consumers should use decrypt_chunks.
+pub fn decrypt_to<R: Read, W: Write>(
+    input: R,
     mut output: W,
     key: DataKey,
 ) -> Result<u64, ContainerError> {
-    let mut header = [0; HEADER_LEN];
-    input.read_exact(&mut header)?;
-    if &header[..8] != MAGIC || header[8] != 2 || !matches!(header[33], 1 | 2) {
-        return Err(ContainerError::InvalidHeader);
-    }
-    let cipher = key.cipher();
-    let mut expected = 0_u32;
-    let mut total = 0_u64;
-    loop {
-        let mut rec = [0; RECORD_LEN];
-        input.read_exact(&mut rec)?;
-        let kind = rec[0];
-        let seq = u32::from_le_bytes(rec[1..5].try_into().expect("fixed slice"));
-        let len = u32::from_le_bytes(rec[5..9].try_into().expect("fixed slice")) as usize;
-        if seq != expected { return Err(ContainerError::InvalidSequence); }
-        if len > BLOCK_SIZE || (kind == FINAL && len != 0) || (kind != DATA && kind != FINAL) {
-            return Err(ContainerError::InvalidRecord);
-        }
-        let mut encrypted = vec![0; len + TAG_LEN];
-        input.read_exact(&mut encrypted)?;
-        let associated = aad(&header, &rec);
-        let nonce_value = nonce(&header, seq);
-        let mut plain = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
-            .map_err(|_| ContainerError::Authentication)?;
-        if kind == FINAL {
-            let mut extra = [0; 1];
-            match input.read(&mut extra)? {
-                0 => { output.flush()?; return Ok(total); }
-                _ => return Err(ContainerError::TrailingData),
-            }
-        }
-        if plain.len() != len { return Err(ContainerError::InvalidRecord); }
-        let write_result = output.write_all(&plain);
-        plain.zeroize();
-        write_result?;
-        total = total.checked_add(len as u64).ok_or(ContainerError::InvalidRecord)?;
-        expected = expected.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
-    }
+    let report = decrypt_chunks(input, key, |_, bytes| {
+        output.write_all(bytes).map_err(ContainerError::Io)
+    })?;
+    output.flush()?;
+    Ok(report.plaintext_bytes)
 }
 
 /// Convenience helper for tests and small payloads. Production callers should
@@ -527,6 +575,32 @@ pub fn decrypt_all<R: Read>(input: R, key: DataKey) -> Result<Vec<u8>, Container
         return Err(error);
     }
     Ok(output)
+}
+
+fn parse_header(header: &[u8; HEADER_LEN]) -> Result<TrackDescriptor, ContainerError> {
+    if &header[..8] != MAGIC || header[8] != 2 {
+        return Err(ContainerError::InvalidHeader);
+    }
+    let kind = match header[33] {
+        1 => TrackKind::Microphone,
+        2 => TrackKind::SystemAudio,
+        _ => return Err(ContainerError::InvalidHeader),
+    };
+    let sample_format = match header[40] {
+        1 => SampleFormat::F32,
+        2 => SampleFormat::I16,
+        3 => SampleFormat::U16,
+        _ => return Err(ContainerError::InvalidHeader),
+    };
+    let mut session_id = [0; 16];
+    session_id.copy_from_slice(&header[17..33]);
+    let format = AudioFormat {
+        sample_rate: u32::from_le_bytes(header[34..38].try_into().expect("fixed slice")),
+        channels: u16::from_le_bytes(header[38..40].try_into().expect("fixed slice")),
+        sample_format,
+    };
+    format.validate()?;
+    Ok(TrackDescriptor { identity: TrackIdentity { session_id, kind }, format })
 }
 
 fn nonce(header: &[u8; HEADER_LEN], seq: u32) -> Nonce<U12> {
