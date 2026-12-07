@@ -9,17 +9,23 @@ Implementado en la base Rust:
 - Canales de audio acotados y no bloqueantes.
 - Contadores de paquetes descartados y desconexiones.
 - Modelo de sesión que distingue sesiones completas e incompletas.
-- Coordinador de captura dual en el PR #73: si una pista falla, detiene ambas.
+- Coordinador de captura dual integrado en `main` (PR #73): si una pista falla, detiene ambas.
+- Línea temporal QPC compartida CPAL/WASAPI integrada en `main` (PR #74), con timestamps en unidades de 100 ns y mapeo a origen común.
 
-Todavía no implementado ni validado en la nueva base:
-- Persistencia de audio cifrada.
-- Protección de claves con DPAPI.
-- ACL NTFS para carpetas de sesión y temporales.
-- Recuperación/migración de sesiones heredadas.
-- Sincronización temporal medida entre CPAL y WASAPI.
+En desarrollo en el PR #75 (todavía no fusionado; la grabación sigue deshabilitada):
+- Contenedor AES-256-GCM por chunks PCM de hasta 64 KiB, con cabecera y metadatos autenticados.
+- Timestamp QPC por chunk, además de formato PCM, frecuencia, canales, UUID de sesión e identidad de pista.
+- Protección DPAPI CurrentUser y sobres versionados `yo.key` / `cliente.key`.
+- Publicación atómica de pistas, marcador `.recording-incomplete` y recuperación de prefijos cifrados autenticados.
+
+Todavía no implementado ni validado:
+- ACL NTFS restrictivas para carpetas de sesión y temporales.
+- Rechazo robusto de enlaces y puntos de reanálisis sin condiciones de carrera.
+- Sincronización durable del directorio y recuperación transaccional completa tras cortes de energía.
+- Migración/lectura de sesiones heredadas y leases de biblioteca.
 - Integración completa con la UI y validación en hardware físico.
 
-Por estas razones, la UI mantiene deshabilitado el inicio de grabación. No se deben guardar grabaciones reales con esta versión de desarrollo.
+Por estas razones, la UI mantiene deshabilitado el inicio de grabación. No se deben guardar grabaciones reales con esta versión de desarrollo, aunque el PR #75 pase CI: las pruebas automatizadas no sustituyen la validación de ACL, recuperación, perfil DPAPI y hardware real.
 
 ## Requisitos no negociables
 
