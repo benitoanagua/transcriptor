@@ -167,7 +167,7 @@ impl AudioInputCapture {
         let metrics = AudioCaptureMetrics::default();
         let runtime_error = Arc::new(Mutex::new(None));
         let error_slot = Arc::clone(&runtime_error);
-        let error_callback = move |error| {
+        let error_callback = move |error: cpal::StreamError| {
             if let Ok(mut slot) = error_slot.lock() {
                 *slot = Some(error.to_string());
             }
