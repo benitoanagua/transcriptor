@@ -65,6 +65,21 @@ impl Drop for LocalBlob {
 }
 
 impl DataKey {
+    /// Creates the versioned persisted envelope for this key.
+    pub fn protect_key_envelope(&self) -> Result<Vec<u8>, DpapiError> {
+        let protected = self.protect_dpapi_current_user()?;
+        let envelope = super::ProtectedKeyEnvelope::new(protected)
+            .map_err(|_| DpapiError::InvalidKeyLength(0))?;
+        Ok(envelope.encode())
+    }
+
+    /// Opens a versioned key envelope and recovers its CurrentUser-protected key.
+    pub fn unprotect_key_envelope(bytes: &[u8]) -> Result<Self, DpapiError> {
+        let envelope = super::ProtectedKeyEnvelope::decode(bytes)
+            .map_err(|_| DpapiError::InvalidKeyLength(bytes.len()))?;
+        Self::unprotect_dpapi_current_user(envelope.protected_key())
+    }
+
     /// Protects this file key using DPAPI CurrentUser (never LocalMachine).
     pub fn protect_dpapi_current_user(&self) -> Result<Vec<u8>, DpapiError> {
         let input = CRYPT_INTEGER_BLOB {
