@@ -217,8 +217,6 @@ mod tests {
         let session_id = [0x62; 16];
         let microphone_key = DataKey::generate();
         let system_key = DataKey::generate();
-        let mut writer = DataKey::protect_key_envelope(&microphone_key).unwrap();
-        let mut system_envelope = DataKey::protect_key_envelope(&system_key).unwrap();
         let mut session = super::super::DualTrackWriter::create_protected(
             directory.path(),
             session_id,
@@ -239,8 +237,6 @@ mod tests {
         let system_audio = std::fs::read(directory.path().join("cliente.trn")).unwrap();
         assert_eq!(super::super::decrypt_all(std::io::Cursor::new(microphone_audio), recovered_microphone).unwrap(), b"mic!");
         assert_eq!(super::super::decrypt_all(std::io::Cursor::new(system_audio), recovered_system).unwrap(), b"sys!");
-        writer.zeroize();
-        system_envelope.zeroize();
     }
 
     #[test]
