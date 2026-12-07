@@ -362,7 +362,7 @@ fn wasapi_loopback_worker(
         let _ = client.stop_stream();
         drop(capture);
         drop(client);
-        wasapi::deinitialize();
+        deinitialize_wasapi_com();
         return;
     }
 
@@ -376,7 +376,7 @@ fn wasapi_loopback_worker(
     let _ = client.stop_stream();
     drop(capture);
     drop(client);
-    wasapi::deinitialize();
+    deinitialize_wasapi_com();
 }
 
 
