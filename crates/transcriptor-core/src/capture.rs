@@ -2,7 +2,7 @@
 //!
 //! This layer deliberately does not persist audio yet. It guarantees that both
 //! adapters must start successfully before a session is reported as recording,
-//! and that a failure in either adapter tears down both tracks.
+//! and that a failure or dropped chunk in either adapter tears down both tracks.
 
 use std::time::{Duration, Instant};
 
@@ -111,8 +111,8 @@ impl CaptureCoordinator {
         Ok(self.controller.snapshot(self.started_at.elapsed())?)
     }
 
-    /// Checks adapter runtime errors. A failure in either track marks the
-    /// session incomplete and drops both adapters before returning.
+    /// Checks adapter errors and queue loss. Any loss makes the entire session
+    /// incomplete: a capture with missing audio must never be marked complete.
     pub fn poll_health(&mut self) -> Result<SessionSnapshot, CaptureCoordinatorError> {
         #[cfg(target_os = "windows")]
         {
@@ -135,6 +135,14 @@ impl CaptureCoordinator {
                 self.fail_track(CaptureTrack::SystemAudio, error)?;
                 return self.snapshot();
             }
+
+            if let Some((track, dropped_chunks)) = first_dropped_track(self.metrics()) {
+                self.fail_track(
+                    track,
+                    format!("Se descartaron {dropped_chunks} bloques de audio de esta pista"),
+                )?;
+                return self.snapshot();
+            }
         }
 
         self.snapshot()
@@ -143,7 +151,8 @@ impl CaptureCoordinator {
     /// Stops both devices before marking a healthy session complete.
     /// If a previous health check marked it incomplete, that result is kept.
     pub fn stop(&mut self) -> Result<SessionSnapshot, CaptureCoordinatorError> {
-        // Check pending callback/worker errors before releasing the adapters.
+        // Check pending callback/worker errors and queue loss before releasing
+        // the adapters; otherwise a damaged session could be marked complete.
         let current = self.poll_health()?;
 
         #[cfg(target_os = "windows")]
@@ -170,11 +179,8 @@ impl CaptureCoordinator {
 
         // Dropping the CPAL stream stops microphone capture. Dropping the
         // WASAPI handle signals its worker and joins it, releasing COM objects.
-        #[cfg(target_os = "windows")]
-        {
-            self.microphone.take();
-            self.system_audio.take();
-        }
+        self.microphone.take();
+        self.system_audio.take();
 
         Ok(())
     }
@@ -229,6 +235,30 @@ impl CaptureCoordinator {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn first_dropped_track(
+    metrics: (
+        Option<transcriptor_audio::AudioCaptureMetricsSnapshot>,
+        Option<transcriptor_audio::AudioCaptureMetricsSnapshot>,
+    ),
+) -> Option<(CaptureTrack, u64)> {
+    let (microphone, system_audio) = metrics;
+
+    if let Some(snapshot) = microphone
+        && snapshot.dropped_chunks > 0
+    {
+        return Some((CaptureTrack::Microphone, snapshot.dropped_chunks));
+    }
+
+    if let Some(snapshot) = system_audio
+        && snapshot.dropped_chunks > 0
+    {
+        return Some((CaptureTrack::SystemAudio, snapshot.dropped_chunks));
+    }
+
+    None
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(not(target_os = "windows"))]
@@ -241,5 +271,62 @@ mod tests {
             CaptureCoordinator::start(),
             Err(CaptureCoordinatorError::UnsupportedPlatform)
         ));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn dropped_microphone_chunks_identify_the_failed_track() {
+        use super::first_dropped_track;
+        use crate::CaptureTrack;
+        use transcriptor_audio::AudioCaptureMetricsSnapshot;
+
+        let metrics = (
+            Some(AudioCaptureMetricsSnapshot {
+                dropped_chunks: 2,
+                disconnected_chunks: 0,
+            }),
+            Some(AudioCaptureMetricsSnapshot::default()),
+        );
+
+        assert_eq!(
+            first_dropped_track(metrics),
+            Some((CaptureTrack::Microphone, 2))
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn dropped_system_audio_chunks_identify_the_failed_track() {
+        use super::first_dropped_track;
+        use crate::CaptureTrack;
+        use transcriptor_audio::AudioCaptureMetricsSnapshot;
+
+        let metrics = (
+            Some(AudioCaptureMetricsSnapshot::default()),
+            Some(AudioCaptureMetricsSnapshot {
+                dropped_chunks: 3,
+                disconnected_chunks: 0,
+            }),
+        );
+
+        assert_eq!(
+            first_dropped_track(metrics),
+            Some((CaptureTrack::SystemAudio, 3))
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn no_dropped_chunks_keeps_both_tracks_healthy() {
+        use super::first_dropped_track;
+        use transcriptor_audio::AudioCaptureMetricsSnapshot;
+
+        assert_eq!(
+            first_dropped_track((
+                Some(AudioCaptureMetricsSnapshot::default()),
+                Some(AudioCaptureMetricsSnapshot::default()),
+            )),
+            None
+        );
     }
 }
