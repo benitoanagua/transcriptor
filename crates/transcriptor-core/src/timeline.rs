@@ -135,7 +135,14 @@ impl TrackClockMapper {
     /// Number of calibration anchors currently retained (zero to two).
     #[must_use]
     pub fn anchor_count(&self) -> usize {
-        usize::from(self.previous.is_some()) + usize::from(self.latest.is_some())
+        let mut count = 0;
+        if self.previous.is_some() {
+            count += 1;
+        }
+        if self.latest.is_some() {
+            count += 1;
+        }
+        count
     }
 }
 
