@@ -499,7 +499,7 @@ fn wasapi_capture_loop(
             .ok_or_else(|| "Tamaño de lectura WASAPI fuera de rango".to_owned())?;
         bytes.truncate(used_bytes);
 
-        let samples = match (sample_type, bits_per_sample) {
+        let samples: Vec<f32> = match (sample_type, bits_per_sample) {
             (wasapi::SampleType::Float, 32) => bytes
                 .chunks_exact(4)
                 .map(|sample| f32::from_le_bytes([sample[0], sample[1], sample[2], sample[3]]))
