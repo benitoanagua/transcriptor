@@ -8,13 +8,15 @@ El crate `transcriptor-storage` introduce el primer formato de contenedor autent
 
 Todos los enteros de los registros se serializan little-endian, salvo el contador incluido en el nonce, que se serializa big-endian.
 
-### Cabecera fija (17 bytes)
+### Cabecera fija (34 bytes)
 
 | Offset | Tamaño | Campo |
 |---:|---:|---|
 | 0 | 8 | Magic ASCII `TRNCRYP2` |
 | 8 | 1 | Versión: 2 |
 | 9 | 8 | Prefijo aleatorio de nonce por archivo |
+| 17 | 16 | UUID de sesión |
+| 33 | 1 | Pista: 1 = micrófono (`yo`), 2 = audio del sistema (`cliente`) |
 
 ### Registros
 
@@ -32,7 +34,7 @@ El payload es AES-256-GCM: ciphertext seguido de un tag de 16 bytes. Los bloques
 
 El nonce de 96 bits concatena el prefijo aleatorio de 64 bits de la cabecera y la secuencia de 32 bits big-endian. La secuencia no se reinicia ni se reutiliza dentro de un archivo. Cada archivo requiere una clave AES-256 aleatoria e independiente.
 
-El AAD de cada registro concatena la cabecera completa del archivo y la cabecera completa del registro. Esto autentica versión, prefijo, tipo, orden y longitud, además del contenido cifrado.
+El AAD de cada registro concatena la cabecera completa del archivo y la cabecera completa del registro. Esto autentica versión, prefijo, UUID de sesión, identidad de pista, tipo, orden y longitud, además del contenido cifrado.
 
 ## Reglas de lectura
 
@@ -58,9 +60,9 @@ El lector estricto actual rechaza archivos sin marcador final. La recuperación 
 
 - [x] Primitiva AES-256-GCM por bloques de 64 KiB.
 - [x] Nonce por archivo + secuencia monotónica por registro.
-- [x] AAD que cubre cabecera y metadatos de registro.
+- [x] AAD que cubre cabecera, UUID de sesión, identidad de pista y metadatos de registro.
 - [x] Marcador final autenticado para detectar truncamiento.
-- [x] Pruebas de round-trip, clave incorrecta, alteración, truncamiento y datos posteriores al final.
+- [x] Pruebas de round-trip, clave incorrecta, alteración de audio y metadatos, truncamiento y datos posteriores al final.
 - [x] DPAPI CurrentUser sin alcance LocalMachine ni UI interactiva.
 - [x] Sobre de clave versionado `TRNKEY02`, con validación estricta de longitud.
 - [ ] Política de entropía opcional ligada al identificador de sesión/pista.
