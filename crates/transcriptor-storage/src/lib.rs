@@ -1,6 +1,6 @@
 //! Authenticated block-oriented audio container, format v2.
 //! The caller must protect each per-file data key with DPAPI CurrentUser on Windows.
-use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::aead::{consts::U12, Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use rand::RngCore;
 use std::io::{self, Read, Write};
@@ -152,11 +152,11 @@ pub fn decrypt_all<R: Read>(input: R, key: DataKey) -> Result<Vec<u8>, Container
     Ok(output)
 }
 
-fn nonce(header: &[u8; HEADER_LEN], seq: u32) -> Nonce {
+fn nonce(header: &[u8; HEADER_LEN], seq: u32) -> Nonce<U12> {
     let mut n = [0; 12];
     n[..8].copy_from_slice(&header[9..17]);
     n[8..].copy_from_slice(&seq.to_be_bytes());
-    *Nonce::from_slice(&n)
+    *Nonce::<U12>::from_slice(&n)
 }
 fn aad(header: &[u8; HEADER_LEN], rec: &[u8; RECORD_LEN]) -> Vec<u8> {
     let mut v = Vec::with_capacity(HEADER_LEN + RECORD_LEN);
