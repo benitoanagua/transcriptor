@@ -6,9 +6,10 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{SessionController, SessionError, SessionSnapshot, SessionState};
-#[cfg(target_os = "windows")]
-use crate::CaptureTrack;
+use crate::{
+    CaptureTrack, SessionController, SessionError, SessionSnapshot, SessionState,
+    timeline::{SharedQpcTimeline, SharedTimelineError},
+};
 
 #[derive(Debug)]
 pub enum CaptureCoordinatorError {
@@ -51,6 +52,7 @@ impl From<transcriptor_audio::AudioCaptureError> for CaptureCoordinatorError {
 pub struct CaptureCoordinator {
     controller: SessionController,
     started_at: Instant,
+    timeline: SharedQpcTimeline,
     #[cfg(target_os = "windows")]
     microphone: Option<transcriptor_audio::AudioInputCapture>,
     #[cfg(target_os = "windows")]
@@ -98,6 +100,7 @@ impl CaptureCoordinator {
         Ok(Self {
             controller,
             started_at,
+            timeline: SharedQpcTimeline::default(),
             microphone: Some(microphone),
             system_audio: Some(system_audio),
             microphone_rx,
@@ -183,6 +186,38 @@ impl CaptureCoordinator {
         self.system_audio.take();
 
         Ok(())
+    }
+
+    /// Adds a capture timestamp to the shared QPC timeline.
+    ///
+    /// On Windows, CPAL microphone and WASAPI loopback timestamps are both
+    /// expressed in QPC 100 ns units. Keep the first chunks until both tracks
+    /// have supplied a timestamp; after that, map either track with
+    /// map_timestamp_100ns.
+    pub fn observe_chunk_timestamp(
+        &mut self,
+        track: CaptureTrack,
+        chunk: &transcriptor_audio::AudioChunk,
+    ) -> Result<(), SharedTimelineError> {
+        let timestamp = chunk
+            .timestamp_100ns
+            .ok_or(SharedTimelineError::MissingTimestamp)?;
+        self.timeline.observe(track, timestamp)
+    }
+
+    /// Maps a shared QPC timestamp to elapsed time from the earliest first
+    /// capture observed across the two tracks.
+    pub fn map_timestamp_100ns(
+        &self,
+        timestamp_100ns: u64,
+    ) -> Result<Duration, SharedTimelineError> {
+        self.timeline.map(timestamp_100ns)
+    }
+
+    /// Returns the shared QPC origin once both tracks have supplied a chunk.
+    #[must_use]
+    pub fn timeline_origin_100ns(&self) -> Option<u64> {
+        self.timeline.origin_100ns()
     }
 
     /// Elapsed active duration. Pausing is not exposed by this coordinator yet;
