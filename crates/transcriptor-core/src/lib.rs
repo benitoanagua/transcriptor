@@ -1,3 +1,5 @@
+pub mod capture;
+
 //! Core session lifecycle and shared monotonic timeline primitives.
 //!
 //! The application orchestrator supplies elapsed monotonic time (for example,
