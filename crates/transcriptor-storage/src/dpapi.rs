@@ -154,6 +154,10 @@ mod tests {
         assert_ne!(protected, vec![0xA5; 32]);
         let recovered = DataKey::unprotect_dpapi_current_user(&protected).unwrap();
         assert_eq!(recovered.0, [0xA5; 32]);
+
+        let envelope = key.protect_key_envelope().unwrap();
+        let recovered = DataKey::unprotect_key_envelope(&envelope).unwrap();
+        assert_eq!(recovered.0, [0xA5; 32]);
     }
 
     #[test]
