@@ -48,7 +48,7 @@ El coordinador introducido en el PR #73 sigue estas reglas:
 5. Si una pista falla, marca la sesión como incompleta y detiene ambas capturas.
 6. Detiene los adaptadores antes de marcar una sesión sana como completa.
 
-El coordinador todavía no escribe los bloques a almacenamiento, no implementa pausa/reanudación de los dispositivos ni alinea los relojes de ambos adaptadores.
+El coordinador todavía no escribe los bloques a almacenamiento ni implementa pausa/reanudación de los dispositivos. El núcleo ahora ofrece TrackClockMapper para calibrar cada reloj de dispositivo con anclas monotónicas y estimar drift; la captura todavía debe suministrar y correlacionar esas anclas antes de afirmar sincronización efectiva.
 
 ## Flujo objetivo
 
