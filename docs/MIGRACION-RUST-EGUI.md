@@ -1,9 +1,19 @@
 # Migración de Transcriptor a Rust + egui
 
-**Estado:** migración activa; shell nativo, dominio de sesiones y adaptadores iniciales CPAL/WASAPI implementados. La coordinación dual está integrada en `main` (PR #73).  
+**Estado:** migración activa; captura dual coordinada y línea temporal QPC compartida integradas en `main` (PR #73 y #74). El almacenamiento cifrado v2 está en desarrollo en el PR #75.  
 **Objetivo de plataforma:** Windows 11 x64.  
 **Interfaz objetivo:** egui con eframe.  
 **Principio rector:** aplicación de escritorio nativa, local-first y sin WebView.
+
+## Estado de implementación (7 de diciembre de 2026)
+
+- Integrado en `main`: captura CPAL + WASAPI coordinada, colas acotadas, parada conjunta ante fallos y estado de sesión incompleta.
+- Integrado en `main`: timestamps CPAL/WASAPI en dominio QPC compartido y mapeo temporal entre pistas. PR #74 pasó Clippy, compilación y tests antes de fusionarse.
+- En PR #75: crate `transcriptor-storage` con AES-256-GCM por chunks PCM de hasta 64 KiB, formato de muestra/frecuencia/canales en cabecera autenticada, timestamp QPC por chunk, identidad de sesión/pista autenticada en AAD, marcador final autenticado, protección DPAPI CurrentUser, sobre de clave versionado, writer atómico por pista, recuperación de prefijos autenticados y marcador de sesión incompleta para ambas pistas.
+- Pendiente: validar el PR #75 en CI del HEAD actual, ACL NTFS, rechazo robusto de reparse points, sincronización durable del directorio, integración con biblioteca/UI y pruebas con hardware real.
+- La grabación sigue deshabilitada hasta completar las garantías de seguridad y la validación de hardware.
+
+Detalle del contenedor: [ENCRYPTED-CONTAINER-V2.md](ENCRYPTED-CONTAINER-V2.md).
 
 ## 1. Objetivo
 
@@ -155,9 +165,10 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 **Aceptación:** fixtures y pruebas de integración; no se altera ningún archivo fuente.
 
 ### Fase 3 — Criptografía y compatibilidad
-- Lector/escritor .trn compatible.
-- DPAPI y ACL NTFS.
-- Migración controlada de sesiones antiguas.
+- [x] Primitiva AES-256-GCM por chunks con autenticación de cabecera y registros (PR #75, en desarrollo).
+- [x] Protección DPAPI CurrentUser y sobre de clave versionado (PR #75, pendiente de validación final).
+- [ ] ACL NTFS y rechazo de reparse points.
+- [ ] Integrar recuperación y migración controlada de sesiones antiguas.
 
 **Aceptación:** pruebas de manipulación, recuperación y compatibilidad en Windows.
 
