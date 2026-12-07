@@ -203,7 +203,7 @@ impl AudioInputCapture {
                             samples,
                             sample_rate,
                             channels,
-                            timestamp_100ns: None,
+                            timestamp_100ns: cpal_capture_timestamp_100ns(info),
                         }));
                     },
                     error_callback,
