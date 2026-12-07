@@ -1,6 +1,6 @@
 # Migración de Transcriptor a Rust + egui
 
-**Estado:** especificación inicial; implementación todavía no iniciada.  
+**Estado:** implementación inicial en curso; shell nativo y primera capa de audio implementados en la rama `migration/rust-egui-reset`.  
 **Objetivo de plataforma:** Windows 11 x64.  
 **Interfaz objetivo:** egui con eframe.  
 **Principio rector:** aplicación de escritorio nativa, local-first y sin WebView.
@@ -18,7 +18,7 @@ La migración no debe degradar la privacidad, integridad ni recuperación de ses
 | Lenguaje | Rust estable |
 | GUI | egui |
 | Aplicación de escritorio | eframe |
-| Renderizado | Backend de eframe; evaluar wgpu y alternativas según compatibilidad y consumo |
+| Renderizado | eframe con backend Glow/OpenGL (`glow`) para la primera iteración |
 | Audio Windows | WASAPI nativo; evaluar crates existentes antes de adoptar una abstracción |
 | Transcripción | whisper.cpp como proceso local inicialmente |
 | Criptografía | AES-256-GCM mediante crate auditado |
@@ -128,12 +128,13 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 ### Fase 1 — Shell nativo
 - [x] Crear workspace Cargo mínimo.
 - [x] Arrancar ventana eframe/egui.
-- [x] Implementar navegación, tema, layout adaptable y estados vacíos con datos ficticios.
-- [x] Añadir CI de Windows para cargo check y cargo test.
-- [ ] Confirmar compilación y pruebas verdes en GitHub Actions Windows.
+- [x] Implementar navegación, tema, layout adaptable y estados vacíos.
+- [x] Añadir CI con Clippy, cargo check y cargo test.
+- [x] Confirmar CI verde en GitHub Actions para la rama de migración.
 - [ ] Medir tamaño del binario y RAM inicial en un equipo Windows.
+- [ ] Validar ejecución y fluidez en Windows real.
 
-**Aceptación:** ejecutable Windows x64; sin WebView; UI fluida; sin operaciones reales ni datos de usuario. La fase no se considera cerrada hasta que CI y validación local Windows estén verdes.
+**Estado:** gates automatizados verdes; validación y mediciones en hardware pendientes. No declarar la fase cerrada hasta completar esas comprobaciones.
 
 ### Fase 2 — Biblioteca y transcripciones
 - Lectura segura de sesiones.
@@ -150,11 +151,14 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 **Aceptación:** pruebas de manipulación, recuperación y compatibilidad en Windows.
 
 ### Fase 4 — Audio
-- Enumeración de dispositivos.
-- Captura simultánea de micrófono y loopback.
-- Escritura cifrada independiente, niveles y reproducción.
+- [x] Crear crate `transcriptor-audio` y enumerar dispositivos de entrada/salida mediante CPAL.
+- [x] Implementar API de captura de micrófono con stream CPAL, conversión a muestras `f32` y canal acotado no bloqueante.
+- [ ] Diseñar e implementar captura loopback WASAPI para audio del sistema; no asumir que CPAL la proporciona.
+- [ ] Integrar ciclo de vida start/stop y drenaje de audio fuera del hilo de renderizado.
+- [ ] Implementar sincronización, escritura cifrada independiente, niveles y reproducción.
+- [ ] Validar en hardware Windows real, incluidas desconexiones, errores y cierre.
 
-**Aceptación:** validación en hardware Windows real; pruebas de desconexión, fallo y cierre.
+**Estado:** enumeración y captura de micrófono implementadas; loopback, persistencia segura, sincronización e integración UI pendientes. La captura todavía no habilita el botón de grabación.
 
 ### Fase 5 — Whisper y release
 - Ejecución local, progreso y cancelación.
