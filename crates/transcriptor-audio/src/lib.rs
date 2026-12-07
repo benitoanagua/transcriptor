@@ -91,7 +91,7 @@ impl AudioInputCapture {
             .map_err(|error| AudioCaptureError::Device(error.to_string()))?;
         let device = devices
             .into_iter()
-            .find(|device| device.name().as_deref() == Ok(name))
+            .find(|device| device.name().map(|device_name| device_name == name).unwrap_or(false))
             .ok_or_else(|| AudioCaptureError::DeviceNotFound(name.to_owned()))?;
         Self::start_device(device, sender)
     }
