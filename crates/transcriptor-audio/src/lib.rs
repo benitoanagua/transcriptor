@@ -212,40 +212,6 @@ where
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn inventory_defaults_to_empty_without_discovery() {
-        let inventory = AudioInventory::default();
-        assert!(inventory.inputs.is_empty());
-        assert!(inventory.outputs.is_empty());
-        assert!(inventory.input_error.is_none());
-        assert!(inventory.output_error.is_none());
-    }
-
-    #[test]
-    fn audio_chunks_preserve_stream_metadata() {
-        let chunk = AudioChunk {
-            samples: vec![-1.0, 0.0, 1.0],
-            sample_rate: 48_000,
-            channels: 1,
-            timestamp_100ns: None,
-        };
-        assert_eq!(chunk.sample_rate, 48_000);
-        assert_eq!(chunk.channels, 1);
-        assert_eq!(chunk.samples.len(), 3);
-    }
-
-    #[test]
-    fn capture_errors_have_readable_messages() {
-        assert!(AudioCaptureError::NoInputDevice.to_string().contains("entrada"));
-        assert!(AudioCaptureError::DeviceNotFound("Mic".into()).to_string().contains("Mic"));
-    }
-}
-
-
 /// System-audio loopback capture. All WASAPI/COM objects live and are destroyed
 /// on the dedicated worker thread; none cross into the UI thread.
 #[cfg(target_os = "windows")]
@@ -367,10 +333,10 @@ fn wasapi_loopback_worker(
     }
 
     let capture_result = wasapi_capture_loop(&client, &capture, &sender, &stop);
-    if let Err(error) = capture_result {
-        if let Ok(mut slot) = runtime_error.lock() {
-            *slot = Some(error);
-        }
+    if let Err(error) = capture_result
+        && let Ok(mut slot) = runtime_error.lock()
+    {
+        *slot = Some(error);
     }
 
     let _ = client.stop_stream();
@@ -460,6 +426,7 @@ fn wasapi_setup_loopback(
 }
 
 #[cfg(target_os = "windows")]
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn wasapi_capture_loop(
     client: &wasapi::AudioClient,
     capture: &wasapi::AudioCaptureClient,
@@ -553,3 +520,37 @@ impl AudioLoopbackCapture {
         Err(AudioCaptureError::UnsupportedPlatform)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_defaults_to_empty_without_discovery() {
+        let inventory = AudioInventory::default();
+        assert!(inventory.inputs.is_empty());
+        assert!(inventory.outputs.is_empty());
+        assert!(inventory.input_error.is_none());
+        assert!(inventory.output_error.is_none());
+    }
+
+    #[test]
+    fn audio_chunks_preserve_stream_metadata() {
+        let chunk = AudioChunk {
+            samples: vec![-1.0, 0.0, 1.0],
+            sample_rate: 48_000,
+            channels: 1,
+            timestamp_100ns: None,
+        };
+        assert_eq!(chunk.sample_rate, 48_000);
+        assert_eq!(chunk.channels, 1);
+        assert_eq!(chunk.samples.len(), 3);
+    }
+
+    #[test]
+    fn capture_errors_have_readable_messages() {
+        assert!(AudioCaptureError::NoInputDevice.to_string().contains("entrada"));
+        assert!(AudioCaptureError::DeviceNotFound("Mic".into()).to_string().contains("Mic"));
+    }
+}
+
