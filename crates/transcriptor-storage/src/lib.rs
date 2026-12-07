@@ -207,3 +207,8 @@ mod tests {
         ));
     }
 }
+
+#[cfg(windows)]
+mod dpapi;
+#[cfg(windows)]
+pub use dpapi::DpapiError;
