@@ -5,6 +5,8 @@
 //! passed here. Both capture adapters must be mapped onto this same timeline
 //! before their chunks are persisted.
 
+pub mod capture;
+
 use std::time::Duration;
 
 /// The two independently captured sources that make up a session.

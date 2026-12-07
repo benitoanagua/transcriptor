@@ -1,25 +1,26 @@
-# Publicar Transcriptor para Windows
+# Publicación
 
-## Validación previa
+## Estado
 
-1. Confirma que .NET CI y Windows Release están verdes en el commit que se publicará.
-2. Ejecuta las pruebas funcionales del procedimiento [HARDWARE-VALIDATION.md](HARDWARE-VALIDATION.md) en un equipo Windows.
-3. Comprueba que los avisos de terceros y el inventario NuGet corresponden a las dependencias actuales.
+Todavía no existe un flujo de release para la nueva aplicación Rust. No crear etiquetas ni publicar binarios hasta completar las puertas de aceptación.
 
-## Smoke test de CI
+## Puertas obligatorias
 
-`Transcriptor.Desktop.exe --smoke-test` inicia la aplicación Avalonia y la cierra automáticamente tras 2 segundos; el workflow `release-windows.yml` lo invoca en el paso “Smoke test Avalonia desktop startup” y espera el código de salida `0`.
+1. CI verde para el commit exacto que se publicará: Clippy, `cargo check` y `cargo test` en Windows.
+2. Validación manual de CPAL y WASAPI en Windows real, incluida desconexión de cada pista.
+3. Correlación temporal de pistas documentada y probada.
+4. Persistencia cifrada, protección de claves y recuperación verificadas.
+5. Integración UI completa; ninguna acción de grabación debe quedar habilitada si las garantías anteriores no están presentes.
+6. Inventario de licencias y avisos generado desde el conjunto exacto de dependencias resueltas.
+7. Medición reproducible de tamaño, arranque, RAM y CPU.
+8. Paquete inspeccionado, checksum generado y smoke test ejecutado.
 
-## Paquetes
+## Paquete objetivo
 
-El workflow Windows Release genera un ZIP autocontenido x64:
+El objetivo es un ejecutable Windows x64 con dependencias y avisos de terceros identificados. La forma final de distribución (ZIP o instalador) se decidirá cuando exista un proceso de build reproducible.
 
-- `Transcriptor-win-x64.zip`: aplicación de escritorio `Transcriptor.Desktop.exe`, `tools/setup/transcriptor-setup.exe`, `tools/rec/rec.exe`, documentación, licencia y avisos, e inventarios de dependencias.
-
-El ZIP tiene un archivo SHA-256 independiente. El workflow inspecciona sus entradas y verifica el checksum antes de publicar.
+Whisper.cpp y los modelos deben tener versiones, procedencia y licencias documentadas; no se deben incluir silenciosamente en el paquete.
 
 ## Publicación
 
-El workflow `release-windows.yml` se ejecuta únicamente mediante `workflow_dispatch` o un push de etiqueta `v*`; no se ejecuta en pull requests porque `dotnet.yml` ya valida el código en cada PR hacia `main`. Su job Linux compila `ui`, `transcription` y `desktop-dev`, ejecuta la suite portable y el smoke test headless; el job Windows compila los siete proyectos de aplicación y herramientas, y ejecuta las suites portable y exclusiva de Windows. `workflow_dispatch` valida el paquete y sube el ZIP y su checksum como artefacto temporal, sin crear un Release. Una etiqueta `v*` realiza la misma validación y publica ambos archivos en GitHub Releases.
-
-Whisper.cpp y el modelo GGML se obtienen por separado y no se incluyen en los paquetes.
+Cuando todas las puertas estén implementadas, añadir un workflow de release que compile desde una etiqueta versionada, ejecute las pruebas, genere el paquete, calcule SHA-256 y publique los artefactos. Hasta entonces, las ramas y PR son artefactos de desarrollo, no releases.

@@ -1,36 +1,45 @@
-# Validación funcional en Windows
+# Validación de hardware Windows
 
-Esta guía recoge comprobaciones manuales que requieren dispositivos y una instalación real. Las pruebas automatizadas simulan Whisper y el normalizador, y comprueban la coordinación del cierre sin hardware; no sustituyen las pruebas de controladores WASAPI.
+Esta lista es una puerta de aceptación pendiente. La CI de Windows comprueba compilación y pruebas automatizadas; no demuestra que los controladores CPAL/WASAPI funcionen correctamente en equipos reales.
 
 ## Preparación
 
-- Windows 11 con micrófono y dispositivo de salida activos.
-- whisper-cli.exe y un modelo GGML configurados.
-- Una carpeta de grabaciones de prueba, distinta de las grabaciones reales.
-- Autorización de todas las personas que participen en la llamada.
+- Windows 11 x64.
+- Micrófono físico y endpoint de salida de audio.
+- Una sesión de ensayo sin datos personales.
+- Consentimiento de todas las personas involucradas.
+- Registrar modelo de dispositivos, controlador, frecuencia de muestreo y versión del sistema.
 
 ## Captura dual
 
-1. Grabar durante 60 segundos hablando por el micrófono y reproduciendo audio por la salida seleccionada.
-2. Detener normalmente. Confirmar que aparecen yo.trn y cliente.trn y que ambas pistas se reproducen.
-3. Repetir con una pista en silencio cada vez; confirmar que ambas pistas se cierran sin bloquear la interfaz.
-4. Repetir iniciar/detener rápidamente diez veces. No deben quedar escritores abiertos ni archivos de sesión mezclados.
-5. Durante una grabación, desconectar el micrófono y después la salida de audio en ensayos separados. Confirmar el aviso de error, el cierre de ambas pistas y el marcador .recording-incomplete.
-6. Mientras graba, intentar cambiar dispositivos o iniciar otra grabación. La interfaz debe impedirlo.
-7. Cerrar la aplicación durante una captura. Debe esperar el cierre coordinado y no presentar como completa una sesión fallida.
+Cuando el coordinador esté integrado en la aplicación:
 
-## Whisper y recuperación
+1. Confirmar que se detecta el micrófono esperado y el endpoint de salida predeterminado.
+2. Iniciar ambas capturas y verificar que ninguna se presenta como activa si la otra no pudo iniciar.
+3. Capturar voz y audio del sistema simultáneamente durante varios minutos.
+4. Verificar continuidad, frecuencia, canales, formato PCM y ausencia de bloqueos del hilo de UI.
+5. Provocar backpressure y comprobar que los descartes quedan contabilizados, ambas pistas se detienen y la sesión termina como incompleta.
+6. Desconectar el micrófono durante la captura; verificar que se detienen ambas pistas y la sesión queda incompleta.
+7. Repetir desconectando el endpoint de salida.
+8. Cambiar el dispositivo predeterminado durante una sesión y observar el comportamiento documentado.
+9. Detener normalmente y comprobar que los hilos, streams y objetos COM se liberan.
+10. Repetir ciclos rápidos de inicio/parada y verificar que no quedan workers ni dispositivos abiertos.
 
-1. Transcribir una sesión válida. Confirmar cuatro artefactos cifrados autenticables y ausencia de SRT/TXT en claro.
-2. Cancelar otra transcripción durante el procesamiento. Confirmar la terminación de Whisper y la limpieza de WAV temporales normalizados.
-3. Reintentar la misma sesión. Debe regenerar derivados sin reutilizar resultados parciales.
-4. Desde una segunda instancia, intentar transcribir la misma sesión. La segunda instancia debe omitirla mientras exista un lease.
-5. Mientras una sesión se transcribe, intentar migrarla o eliminarla desde otra instancia. La operación debe rechazarse sin modificar archivos.
-6. Cerrar la ventana durante una transcripción. Debe cancelar Whisper, esperar su salida y luego cerrar.
-7. Probar una sesión dañada o truncada. No debe mostrarse como completa ni producir un resultado combinado válido.
+## Sincronización
+
+- Comparar los timestamps CPAL y WASAPI con una fuente de referencia común.
+- Medir offset inicial, deriva y discontinuidades durante sesiones largas.
+- Repetir con distintas frecuencias de muestreo y dispositivos.
+- Documentar tolerancias y estrategia de corrección antes de habilitar grabación.
+
+## Persistencia y recuperación
+
+Estas pruebas solo se ejecutarán cuando exista almacenamiento cifrado:
+- Verificar autenticidad de cada pista y rechazo de truncamiento/manipulación.
+- Interrumpir una escritura y confirmar que la sesión queda incompleta.
+- Confirmar que no se publica una sesión parcial como completa.
+- Verificar ACL, protección de claves, temporales y recuperación tras reinicio.
 
 ## Evidencia
 
-Para cada escenario fallido, anotar el estado final, presencia de marcadores y nombres/tamaños de archivos resultantes, sin compartir audio ni transcripciones sensibles. Registrar versión de Whisper, modelo, dispositivos y controladores usados.
-
-No utilizar llamadas reales ni datos personales. Las pruebas de desconexión deben hacerse solo en sesiones de ensayo.
+Registrar fecha, versión/commit, dispositivo, controlador, pasos, resultado y logs sin incluir audio ni transcripciones sensibles. No marcar una prueba como superada si solo se ejecutó en CI.

@@ -1,40 +1,44 @@
 # Contribuir
 
-## Requisitos y validación
+El proyecto está migrando a Rust + egui. Las contribuciones nuevas deben dirigirse al workspace Cargo; no reintroducir proyectos .NET/Avalonia ni tooling de la implementación retirada.
 
-Se requiere el SDK de .NET 10 indicado en `global.json`. Todo el tooling (generadores, pruebas, verificaciones, pasos de CI) es C# sobre .NET 10; no se usa Python, Node.js, npm ni shells.
+## Requisitos
+
+- Rust estable.
+- Toolchain de Windows para validar CPAL y WASAPI.
+- Git.
+
+## Flujo local
 
 ```powershell
-dotnet build Transcriptor.slnx -c Release
-dotnet test tests/Transcriptor.Tests/Transcriptor.Tests.csproj -c Release
-dotnet test tests/Transcriptor.Tests.Windows/Transcriptor.Tests.Windows.csproj -c Release
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo check --workspace
+cargo test --workspace
+cargo run -p transcriptor-app
 ```
 
-En Linux/WSLg, trabaja solo con los proyectos portables; WASAPI, DPAPI, ACL NTFS y las pruebas específicas de Windows se validan en Windows:
+La CI de GitHub Actions ejecuta Clippy, check y tests en Windows. Los cambios en captura requieren además validación manual en Windows con dispositivos reales; un CI verde no demuestra funcionamiento de hardware.
 
-```bash
-dotnet build transcription/Transcriptor.Transcription.csproj -c Release
-dotnet build ui/Transcriptor.UI.csproj -c Release
-dotnet build desktop-dev/Transcriptor.Dev.csproj -c Release
-dotnet test tests/Transcriptor.Tests/Transcriptor.Tests.csproj -c Release
-dotnet run --project desktop-dev/Transcriptor.Dev.csproj
-```
+## Estructura
 
-Para iterar en la interfaz de desarrollo: `dotnet watch --project desktop-dev/Transcriptor.Dev.csproj`.
+- `crates/transcriptor-app`: punto de entrada y composición.
+- `crates/transcriptor-ui`: interfaz egui.
+- `crates/transcriptor-core`: dominio y coordinación de sesiones.
+- `crates/transcriptor-audio`: captura y dispositivos.
 
-### Datos de diseño de Spectrum 2 (Tokens e Iconos)
+Mantén las dependencias dirigidas hacia el dominio: la UI no debe contener lógica de captura, persistencia ni transcripción. Evita crates vacíos o abstracciones sin un consumidor real.
 
-Los ficheros versionados `ui/Theming/Tokens.axaml` y `ui/Theming/Icons.axaml` se generan desde los paquetes oficiales fijados en `tools/Transcriptor.DesignData/Pins.cs` (`@adobe/spectrum-tokens@15.6.0`, `@fluentui/svg-icons@1.1.345` y `@spectrum-css/ui-icons@1.1.2`), descargados del registro de npm y verificados con SHA-512:
+## Reglas de seguridad
 
-1. `dotnet run --project tools/Transcriptor.Tools -- fetch` — descarga (o reutiliza la caché verificada en `artifacts/design-data/`) y comprueba el SHA-512 de cada paquete.
-2. `dotnet run --project tools/Transcriptor.Tools -- tokens` — regenera `ui/Theming/Tokens.axaml` desde la caché.
-3. `dotnet run --project tools/Transcriptor.Tools -- icons` — regenera `ui/Theming/Icons.axaml` desde la caché.
+- No añadas grabaciones, transcripciones, archivos `.trn`, WAV de sesiones ni datos personales al repositorio.
+- No escribas audio temporal en claro como parte de la captura.
+- No habilites controles de grabación hasta que ambas pistas puedan iniciarse, detenerse y fallar como una sola sesión.
+- Ante un fallo de una pista, la sesión completa debe quedar marcada como incompleta y la otra captura debe detenerse.
+- No afirmes que la captura funciona en hardware real sin evidencia manual documentada.
+- No añadas secretos, claves, tokens ni rutas locales específicas.
+- Mantén los canales de audio acotados y los callbacks de audio no bloqueantes.
 
-Las pruebas `TokenRegenerationTests` e `IconRegenerationTests` comparan la salida del generador con los archivos versionados y fallan si la caché falta (mensaje con el comando `fetch` anterior). Las pruebas nunca usan la red.
+## Pull requests
 
-## Convenciones
-
-- Usa namespaces `Transcriptor.Tests` y `Transcriptor.Tests.Windows` para sus respectivas suites.
-- Mantén nullable habilitado, sigue `.editorconfig` y deja sin warnings los builds Release.
-- No añadas referencias desde `desktop-avalonia` a `desktop-dev`; los fakes y protecciones de desarrollo no deben llegar a producción.
-- No subas grabaciones, transcripciones, contenedores `.trn`, ni datos o carpetas de sesiones. Estos archivos pueden contener información sensible.
+Describe el alcance, las decisiones de seguridad, las pruebas ejecutadas y lo que permanece pendiente. No mezcles limpieza masiva con cambios funcionales sin justificar cada eliminación.

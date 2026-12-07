@@ -1,4 +1,35 @@
+# Rust build output
 /target/
+
+# Rust/editor temporary files
 **/*.rs.bk
+*.swp
+*~
+
+# Build and generated output
+/dist/
+/build/
+/out/
+/artifacts/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files and logs
+*.tmp
+*.temp
+*.log
+*.bak
+
+# Local secrets/configuration
+.env
+.env.*
+!.env.example
+
+# Legacy .NET build output (not source directories)
+/**/bin/
+/**/obj/
 *.pdb
 *.dSYM/
