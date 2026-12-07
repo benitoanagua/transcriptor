@@ -2,6 +2,7 @@
 members = [
     "crates/transcriptor-app",
     "crates/transcriptor-ui",
+    "crates/transcriptor-audio",
 ]
 resolver = "3"
 
@@ -14,3 +15,4 @@ repository = "https://github.com/benitoanagua/transcriptor"
 [workspace.dependencies]
 eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow"] }
 egui = { version = "0.38.0", default-features = false, features = ["default_fonts"] }
+cpal = "0.16.0"
