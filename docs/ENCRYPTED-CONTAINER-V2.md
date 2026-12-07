@@ -52,7 +52,7 @@ El AAD de cada registro concatena la cabecera completa del archivo y la cabecera
 
 ## Claves y protección de plataforma
 
-El contenedor no guarda la clave de datos en claro. En Windows, `DataKey::protect_dpapi_current_user` y `DataKey::unprotect_dpapi_current_user` usan DPAPI con alcance CurrentUser y `CRYPTPROTECT_UI_FORBIDDEN`; no se activa `CRYPTPROTECT_LOCAL_MACHINE`. El sobre versionado `TRNKEY02` almacena longitud y blob protegido, nunca la clave en claro. La protección DPAPI está implementada, pero aún requiere validar en CI Windows y probar escenarios de perfil/permisos reales.
+El contenedor no guarda la clave de datos en claro. En Windows, `DataKey::protect_dpapi_current_user` y `DataKey::unprotect_dpapi_current_user` usan DPAPI con alcance CurrentUser y `CRYPTPROTECT_UI_FORBIDDEN`; no se activa `CRYPTPROTECT_LOCAL_MACHINE`. El sobre versionado `TRNKEY02` almacena longitud y blob protegido, nunca la clave en claro. `DualTrackWriter::create_protected` persiste los sobres en `yo.key` y `cliente.key` antes de permitir escribir audio; ambos archivos se crean mediante temporales y publicación sin sobrescritura. La protección DPAPI está implementada, pero aún requiere validar en CI Windows y probar escenarios de perfil/permisos reales.
 
 La clave de cada archivo debe generarse con CSPRNG, mantenerse separada por pista y borrarse de memoria al terminar su ciclo de vida. No registrar claves, plaintext ni transcripciones.
 
@@ -68,6 +68,7 @@ El lector estricto actual rechaza archivos sin marcador final. La recuperación 
 - [x] Marcador final autenticado para detectar truncamiento.
 - [x] Pruebas de round-trip, timestamps QPC, formatos PCM, clave incorrecta, alteración de audio/metadatos, truncamiento y datos posteriores al final.
 - [x] DPAPI CurrentUser sin alcance LocalMachine ni UI interactiva.
+- [x] Persistencia atómica de los sobres protegidos `yo.key` y `cliente.key` al crear una sesión Windows.
 - [x] Sobre de clave versionado `TRNKEY02`, con validación estricta de longitud.
 - [ ] Política de entropía opcional ligada al identificador de sesión/pista.
 - [x] Primitiva writer reutilizable con identidad autenticada de sesión/pista; integración de los dos writers con el coordinador pendiente.
