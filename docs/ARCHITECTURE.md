@@ -1,4 +1,4 @@
-> **Nota histórica:** este documento describe la implementación anterior en C#/.NET 10 y Avalonia 12. Se conserva como referencia para comprender contratos, comportamiento y decisiones previas; no representa la arquitectura objetivo. La arquitectura nueva está definida en [MIGRACION-RUST-EGUI.md](MIGRACION-RUST-EGUI.md).
+> **ARCHIVO HISTÓRICO — NO ES LA ARQUITECTURA ACTUAL.** Este documento describe la implementación retirada en C#/.NET 10 y Avalonia 12. Se conserva para recuperar contratos de compatibilidad, reglas y decisiones previas; sus rutas, comandos, proyectos, estados de implementación y afirmaciones de seguridad no describen la aplicación Rust. Consulta [la arquitectura Rust actual](ARCHITECTURE-RUST.md) y [el plan de migración](MIGRACION-RUST-EGUI.md).
 
 # Arquitectura
 
