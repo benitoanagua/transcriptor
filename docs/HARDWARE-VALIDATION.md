@@ -18,7 +18,7 @@ Cuando el coordinador esté integrado en la aplicación:
 2. Iniciar ambas capturas y verificar que ninguna se presenta como activa si la otra no pudo iniciar.
 3. Capturar voz y audio del sistema simultáneamente durante varios minutos.
 4. Verificar continuidad, frecuencia, canales, formato PCM y ausencia de bloqueos del hilo de UI.
-5. Provocar backpressure y comprobar que los descartes quedan contabilizados.
+5. Provocar backpressure y comprobar que los descartes quedan contabilizados, ambas pistas se detienen y la sesión termina como incompleta.
 6. Desconectar el micrófono durante la captura; verificar que se detienen ambas pistas y la sesión queda incompleta.
 7. Repetir desconectando el endpoint de salida.
 8. Cambiar el dispositivo predeterminado durante una sesión y observar el comportamiento documentado.
