@@ -155,13 +155,15 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 ### Fase 4 — Audio
 - [x] Crear crate `transcriptor-audio` y enumerar dispositivos de entrada/salida mediante CPAL.
 - [x] Implementar API de captura de micrófono con stream CPAL, conversión a muestras `f32` y canal acotado no bloqueante.
-- [ ] Implementar adaptador loopback con `wasapi` en un hilo dedicado, endpoint de salida y modo compartido; drenar paquetes de captura hacia un canal acotado.
-- [ ] Verificar la compatibilidad de la versión elegida del crate y la configuración de búferes mediante CI Windows antes de integrar.
+- [x] Implementar primera versión del adaptador loopback con `wasapi` en un hilo dedicado, endpoint de salida y modo compartido.
+- [x] Drenar paquetes a un canal acotado sin bloquear el hilo de captura; conservar timestamp WASAPI y convertir PCM float32/int16/int32 a f32.
+- [ ] Confirmar compilación Clippy/check/test en CI Windows para esta implementación y ajustar cualquier incompatibilidad detectada.
+- [ ] Validar captura real, continuidad, formato y parada en hardware Windows.
 - [ ] Integrar ciclo de vida start/stop y drenaje de audio fuera del hilo de renderizado.
 - [ ] Implementar sincronización, escritura cifrada independiente, niveles y reproducción.
 - [ ] Validar en hardware Windows real, incluidas desconexiones, errores y cierre.
 
-**Estado:** enumeración y captura de micrófono implementadas; loopback, persistencia segura, sincronización e integración UI pendientes. La captura todavía no habilita el botón de grabación.
+**Estado:** enumeración, API de captura de micrófono y primera implementación loopback WASAPI están en la rama. La compilación automatizada de loopback está pendiente; validación de hardware, alineación temporal entre pistas, persistencia cifrada e integración UI siguen pendientes. La captura todavía no habilita el botón de grabación.
 
 ### Fase 5 — Whisper y release
 - Ejecución local, progreso y cancelación.
