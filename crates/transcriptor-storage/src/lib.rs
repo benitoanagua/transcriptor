@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use zeroize::Zeroize;
 
 const MAGIC: &[u8; 8] = b"TRNCRYP2";
-const HEADER_LEN: usize = 17;
+const HEADER_LEN: usize = 34;
 const RECORD_LEN: usize = 9;
 const TAG_LEN: usize = 16;
 const DATA: u8 = 1;
@@ -62,6 +62,22 @@ impl std::fmt::Display for KeyEnvelopeError {
 }
 impl std::error::Error for KeyEnvelopeError {}
 
+/// Identifies which independent track and session a container belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TrackKind { Microphone = 1, SystemAudio = 2 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackIdentity {
+    pub session_id: [u8; 16],
+    pub kind: TrackKind,
+}
+impl TrackIdentity {
+    pub const fn new(session_id: [u8; 16], kind: TrackKind) -> Self {
+        Self { session_id, kind }
+    }
+}
+
 pub struct DataKey([u8; 32]);
 impl DataKey {
     pub fn generate() -> Self {
@@ -108,11 +124,13 @@ pub struct EncryptedTrackWriter<W: Write> {
     output: W, key: DataKey, header: [u8; HEADER_LEN], sequence: u32,
 }
 impl<W: Write> EncryptedTrackWriter<W> {
-    pub fn new(mut output: W, key: DataKey) -> Result<Self, ContainerError> {
+    pub fn new(mut output: W, key: DataKey, identity: TrackIdentity) -> Result<Self, ContainerError> {
         let mut header = [0; HEADER_LEN];
         header[..8].copy_from_slice(MAGIC);
         header[8] = 2;
-        rand::rngs::OsRng.fill_bytes(&mut header[9..]);
+        rand::rngs::OsRng.fill_bytes(&mut header[9..17]);
+        header[17..33].copy_from_slice(&identity.session_id);
+        header[33] = identity.kind as u8;
         output.write_all(&header)?;
         Ok(Self { output, key, header, sequence: 0 })
     }
@@ -158,7 +176,9 @@ pub fn decrypt_to<R: Read, W: Write>(
 ) -> Result<u64, ContainerError> {
     let mut header = [0; HEADER_LEN];
     input.read_exact(&mut header)?;
-    if &header[..8] != MAGIC || header[8] != 2 { return Err(ContainerError::InvalidHeader); }
+    if &header[..8] != MAGIC || header[8] != 2 || !matches!(header[33], 1 | 2) {
+        return Err(ContainerError::InvalidHeader);
+    }
     let cipher = key.cipher();
     let mut expected = 0_u32;
     let mut total = 0_u64;
@@ -219,7 +239,8 @@ mod tests {
     use std::io::Cursor;
     fn key() -> DataKey { DataKey::from_bytes([7; 32]) }
     fn encrypted(bytes: &[u8]) -> Vec<u8> {
-        let mut w = EncryptedTrackWriter::new(Vec::new(), key()).unwrap();
+        let identity = TrackIdentity::new([0x11; 16], TrackKind::Microphone);
+        let mut w = EncryptedTrackWriter::new(Vec::new(), key(), identity).unwrap();
         w.write_audio(bytes).unwrap();
         w.finish().unwrap()
     }
@@ -239,6 +260,18 @@ mod tests {
             assert_eq!(decrypt_all(Cursor::new(encrypted(&bytes)), key()).unwrap(), bytes);
         }
     }
+    #[test]
+    fn rejects_modified_session_or_track_metadata() {
+        for offset in [17, 33] {
+            let mut bytes = encrypted(b"audio");
+            bytes[offset] ^= 1;
+            assert!(matches!(
+                decrypt_all(Cursor::new(bytes), key()),
+                Err(ContainerError::Authentication)
+            ));
+        }
+    }
+
     #[test]
     fn rejects_modified_ciphertext() {
         let mut bytes = encrypted(b"private audio");
