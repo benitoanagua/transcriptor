@@ -1,6 +1,6 @@
 # Migración de Transcriptor a Rust + egui
 
-**Estado:** migración activa; shell nativo, dominio de sesiones y adaptadores iniciales CPAL/WASAPI implementados. La coordinación dual está en el PR #73.  
+**Estado:** migración activa; shell nativo, dominio de sesiones y adaptadores iniciales CPAL/WASAPI implementados. La coordinación dual está integrada en `main` (PR #73).  
 **Objetivo de plataforma:** Windows 11 x64.  
 **Interfaz objetivo:** egui con eframe.  
 **Principio rector:** aplicación de escritorio nativa, local-first y sin WebView.
@@ -150,7 +150,7 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 - [ ] Lectura segura de sesiones, búsqueda, detalle, visor SRT/TXT y exportación.
 - [ ] Leases y cancelación.
 
-**Estado:** el núcleo de dominio está implementado y probado de forma unitaria. El coordinador de captura dual ya conecta el ciclo de vida con los adaptadores en el PR #73; todavía no resuelve la correlación de relojes CPAL/WASAPI ni habilita la grabación.
+**Estado:** el núcleo de dominio está implementado y probado de forma unitaria. El coordinador de captura dual está integrado en `main`. CPAL/WASAPI ya emiten timestamps QPC en unidades de 100 ns compatibles en Windows; el mapeador calibrado existe en el núcleo. Falta transportar estos timestamps a la capa de sesión y validar sincronización/drift en hardware; la grabación sigue deshabilitada.
 
 **Aceptación:** fixtures y pruebas de integración; no se altera ningún archivo fuente.
 
@@ -173,11 +173,12 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 - [ ] Validar captura real, continuidad, formato y parada en hardware Windows.
 - [ ] Integrar el ciclo de vida de dominio con start/stop y drenaje de audio fuera del hilo de renderizado.
 - [x] Implementar el primitivo de calibración/transformación de reloj por pista en el núcleo.
-- [ ] Integrar timestamps CPAL/WASAPI, correlación entre pistas y validación de drift en hardware.
+- [x] Obtener timestamps de captura CPAL en QPC/100 ns y conservar los timestamps WASAPI en las mismas unidades en Windows.
+- [ ] Integrar los timestamps en la línea temporal de sesión y validar correlación entre pistas y drift en hardware.
 - [ ] Implementar escritura cifrada independiente, niveles y reproducción.
 - [ ] Validar en hardware Windows real, incluidas desconexiones, errores y cierre.
 
-**Estado:** inventario, captura de micrófono CPAL, loopback WASAPI, métricas de backpressure, exposición de errores y coordinador dual están implementados en la rama de trabajo. El coordinador dual ya está integrado en `main`. CI valida compilación y pruebas automatizadas, no funcionamiento con hardware físico. Siguen pendientes la validación de hardware, correlación de relojes CPAL/WASAPI, pausa/reanudación coordinada, consumidores de audio, persistencia cifrada e integración UI. La captura todavía no habilita el botón de grabación.
+**Estado:** inventario, captura de micrófono CPAL, loopback WASAPI, métricas de backpressure, exposición de errores y coordinador dual están implementados en la rama de trabajo. El coordinador dual ya está integrado en `main`. CPAL y WASAPI conservan timestamps QPC en unidades de 100 ns compatibles en Windows; el mapeador de reloj calibrado está en revisión. CI valida compilación y pruebas automatizadas, no funcionamiento con hardware físico. Siguen pendientes la conexión de timestamps con el dominio de sesión, validación de hardware, pausa/reanudación coordinada, consumidores de audio, persistencia cifrada e integración UI. La captura todavía no habilita el botón de grabación.
 
 ### Fase 5 — Whisper y release
 - Ejecución local, progreso y cancelación.
