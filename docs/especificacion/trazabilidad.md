@@ -1,3 +1,5 @@
+> **Nota de migración:** esta matriz fue creada para la implementación anterior en .NET/Avalonia. Sus rutas de código, nombres de pruebas y estados «Cumplido» describen esa implementación, no la nueva aplicación Rust + egui. Se conserva como trazabilidad histórica de requisitos visuales y funcionales. La verificación de la implementación actual debe registrarse en [MIGRACION-RUST-EGUI.md](../MIGRACION-RUST-EGUI.md) y [ARCHITECTURE-RUST.md](../ARCHITECTURE-RUST.md).
+
 # Transcriptor: trazabilidad de la especificación
 
 Índice cruzado entre los cuatro documentos que rigen el rediseño y el código, las pruebas y el plan por fases. Sirve para comprobar qué está cumplido, qué falta y qué excepciones están justificadas.
