@@ -1,0 +1,70 @@
+# Contenedor cifrado de audio v2
+
+## Estado
+
+El crate `transcriptor-storage` introduce el primer formato de contenedor autenticado. La implementación inicial está en desarrollo y todavía no habilita grabación: falta integrar DPAPI CurrentUser, escritura atómica de sesión, recuperación, ACL NTFS, coordinación de ambas pistas y validación en Windows real.
+
+## Formato binario
+
+Todos los enteros de los registros se serializan little-endian, salvo el contador incluido en el nonce, que se serializa big-endian.
+
+### Cabecera fija (17 bytes)
+
+| Offset | Tamaño | Campo |
+|---:|---:|---|
+| 0 | 8 | Magic ASCII `TRNCRYP2` |
+| 8 | 1 | Versión: 2 |
+| 9 | 8 | Prefijo aleatorio de nonce por archivo |
+
+### Registros
+
+Cada registro comienza con una cabecera de 9 bytes:
+
+| Tamaño | Campo |
+|---:|---|
+| 1 | Tipo: 1 = bloque de audio, 2 = final autenticado |
+| 4 | Secuencia consecutiva, little-endian |
+| 4 | Longitud de texto claro, little-endian |
+
+El payload es AES-256-GCM: ciphertext seguido de un tag de 16 bytes. Los bloques de audio tienen como máximo 64 KiB. El registro final cifra un payload vacío y autentica el cierre del archivo.
+
+### Nonce y AAD
+
+El nonce de 96 bits concatena el prefijo aleatorio de 64 bits de la cabecera y la secuencia de 32 bits big-endian. La secuencia no se reinicia ni se reutiliza dentro de un archivo. Cada archivo requiere una clave AES-256 aleatoria e independiente.
+
+El AAD de cada registro concatena la cabecera completa del archivo y la cabecera completa del registro. Esto autentica versión, prefijo, tipo, orden y longitud, además del contenido cifrado.
+
+## Reglas de lectura
+
+- Rechazar magic o versión desconocidos.
+- Exigir secuencias consecutivas desde cero.
+- Rechazar longitudes superiores a 64 KiB.
+- Verificar GCM antes de entregar cada bloque al consumidor.
+- Exigir un registro final autenticado; EOF antes del marcador significa archivo truncado/incompleto.
+- Rechazar bytes posteriores al marcador final.
+- No tratar un prefijo autenticado como una sesión completa.
+
+## Claves y protección de plataforma
+
+El contenedor no guarda la clave de datos en claro. El llamador debe protegerla antes de persistir metadatos. En Windows, el requisito de producto es DPAPI con alcance CurrentUser. La integración DPAPI y el formato del sobre de clave están pendientes; no se debe guardar audio de producción hasta completarlos.
+
+La clave de cada archivo debe generarse con CSPRNG, mantenerse separada por pista y borrarse de memoria al terminar su ciclo de vida. No registrar claves, plaintext ni transcripciones.
+
+## Recuperación
+
+El lector estricto actual rechaza archivos sin marcador final. La recuperación futura deberá escanear registros completos y autenticados, conservar únicamente el prefijo verificable como sesión incompleta y nunca convertir automáticamente ese prefijo en una sesión completa. Un tag inválido en un registro intermedio es corrupción, no un final normal.
+
+## Estado de integración
+
+- [x] Primitiva AES-256-GCM por bloques de 64 KiB.
+- [x] Nonce por archivo + secuencia monotónica por registro.
+- [x] AAD que cubre cabecera y metadatos de registro.
+- [x] Marcador final autenticado para detectar truncamiento.
+- [x] Pruebas de round-trip, clave incorrecta, alteración, truncamiento y datos posteriores al final.
+- [ ] DPAPI CurrentUser y sobre persistente de clave.
+- [ ] Writers independientes para `yo.trn` y `cliente.trn`.
+- [ ] Escritura atómica y política de flush/fsync.
+- [ ] Recuperación de prefijos autenticados como sesiones incompletas.
+- [ ] ACL NTFS y rechazo de reparse points.
+- [ ] Integración con CaptureCoordinator y cierre coordinado de dos pistas.
+- [ ] Validación de fallos, disco lleno y cortes de energía en Windows real.
