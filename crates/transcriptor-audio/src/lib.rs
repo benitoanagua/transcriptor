@@ -1,4 +1,6 @@
 use std::sync::mpsc::SyncSender;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -44,12 +46,60 @@ pub struct AudioChunk {
     pub timestamp_100ns: Option<u64>,
 }
 
+/// Snapshot of non-blocking audio delivery counters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AudioCaptureMetricsSnapshot {
+    pub dropped_chunks: u64,
+    pub disconnected_chunks: u64,
+}
+
+/// Thread-safe counters shared by capture callbacks and their controller.
+#[derive(Clone, Debug, Default)]
+pub struct AudioCaptureMetrics {
+    dropped_chunks: Arc<AtomicU64>,
+    disconnected_chunks: Arc<AtomicU64>,
+}
+
+impl AudioCaptureMetrics {
+    pub fn snapshot(&self) -> AudioCaptureMetricsSnapshot {
+        AudioCaptureMetricsSnapshot {
+            dropped_chunks: self.dropped_chunks.load(Ordering::Relaxed),
+            disconnected_chunks: self.disconnected_chunks.load(Ordering::Relaxed),
+        }
+    }
+
+    fn record_send(&self, result: Result<(), std::sync::mpsc::TrySendError<AudioChunk>>) {
+        match result {
+            Ok(()) => {}
+            Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                self.dropped_chunks.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                self.disconnected_chunks.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
 /// Owns a live input stream. Dropping this value stops microphone capture.
 pub struct AudioInputCapture {
     _stream: cpal::Stream,
     pub device_name: String,
     pub sample_rate: u32,
     pub channels: u16,
+    metrics: AudioCaptureMetrics,
+    runtime_error: Arc<Mutex<Option<String>>>,
+}
+
+impl AudioInputCapture {
+    pub fn metrics(&self) -> AudioCaptureMetricsSnapshot {
+        self.metrics.snapshot()
+    }
+
+    /// Returns and clears the latest runtime error reported by CPAL.
+    pub fn take_error(&self) -> Option<String> {
+        self.runtime_error.lock().ok()?.take()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,22 +164,28 @@ impl AudioInputCapture {
         let channels = supported.channels();
         let sample_format = supported.sample_format();
         let config: cpal::StreamConfig = supported.into();
-        let error_callback = |error| {
-            eprintln!("Audio input stream error: {error}");
+        let metrics = AudioCaptureMetrics::default();
+        let runtime_error = Arc::new(Mutex::new(None));
+        let error_slot = Arc::clone(&runtime_error);
+        let error_callback = move |error| {
+            if let Ok(mut slot) = error_slot.lock() {
+                *slot = Some(error.to_string());
+            }
         };
 
         let stream = match sample_format {
             cpal::SampleFormat::F32 => {
                 let sender = sender.clone();
+                let metrics = metrics.clone();
                 device.build_input_stream(
                     &config,
                     move |data: &[f32], _| {
-                        let _ = sender.try_send(AudioChunk {
+                        metrics.record_send(sender.try_send(AudioChunk {
                             samples: data.to_vec(),
                             sample_rate,
                             channels,
                             timestamp_100ns: None,
-                        });
+                        }));
                     },
                     error_callback,
                     None,
@@ -137,22 +193,24 @@ impl AudioInputCapture {
             }
             cpal::SampleFormat::I16 => {
                 let sender = sender.clone();
+                let metrics = metrics.clone();
                 device.build_input_stream(
                     &config,
                     move |data: &[i16], _| {
                         let samples = data.iter().map(|sample| *sample as f32 / 32768.0).collect();
-                        let _ = sender.try_send(AudioChunk {
+                        metrics.record_send(sender.try_send(AudioChunk {
                             samples,
                             sample_rate,
                             channels,
                             timestamp_100ns: None,
-                        });
+                        }));
                     },
                     error_callback,
                     None,
                 )
             }
             cpal::SampleFormat::U16 => {
+                let metrics = metrics.clone();
                 device.build_input_stream(
                     &config,
                     move |data: &[u16], _| {
@@ -160,12 +218,12 @@ impl AudioInputCapture {
                             .iter()
                             .map(|sample| (*sample as f32 - 32768.0) / 32768.0)
                             .collect();
-                        let _ = sender.try_send(AudioChunk {
+                        metrics.record_send(sender.try_send(AudioChunk {
                             samples,
                             sample_rate,
                             channels,
                             timestamp_100ns: None,
-                        });
+                        }));
                     },
                     error_callback,
                     None,
@@ -184,6 +242,8 @@ impl AudioInputCapture {
             device_name,
             sample_rate,
             channels,
+            metrics,
+            runtime_error,
         })
     }
 }
@@ -222,6 +282,7 @@ pub struct AudioLoopbackCapture {
     pub channels: u16,
     pub device_name: String,
     runtime_error: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    metrics: AudioCaptureMetrics,
 }
 
 #[cfg(target_os = "windows")]
@@ -235,14 +296,16 @@ impl AudioLoopbackCapture {
 
         let stop = Arc::new(AtomicBool::new(false));
         let runtime_error = Arc::new(Mutex::new(None));
+        let metrics = AudioCaptureMetrics::default();
         let worker_stop = Arc::clone(&stop);
         let worker_error = Arc::clone(&runtime_error);
+        let worker_metrics = metrics.clone();
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
 
         let worker = thread::Builder::new()
             .name("transcriptor-wasapi-loopback".to_owned())
             .spawn(move || {
-                wasapi_loopback_worker(sender, worker_stop, worker_error, startup_tx);
+                wasapi_loopback_worker(sender, worker_stop, worker_error, worker_metrics, startup_tx);
             })
             .map_err(|error| AudioCaptureError::Stream(error.to_string()))?;
 
@@ -254,6 +317,7 @@ impl AudioLoopbackCapture {
                 channels: info.channels,
                 device_name: info.device_name,
                 runtime_error,
+                metrics,
             }),
             Ok(Err(error)) => {
                 let _ = worker.join();
@@ -271,6 +335,10 @@ impl AudioLoopbackCapture {
     /// Returns and clears a runtime error reported by the capture worker.
     pub fn take_error(&self) -> Option<String> {
         self.runtime_error.lock().ok()?.take()
+    }
+
+    pub fn metrics(&self) -> AudioCaptureMetricsSnapshot {
+        self.metrics.snapshot()
     }
 
     /// Requests stop and waits until the worker has released its COM objects.
@@ -306,6 +374,7 @@ fn wasapi_loopback_worker(
     sender: SyncSender<AudioChunk>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     runtime_error: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    metrics: AudioCaptureMetrics,
     startup: std::sync::mpsc::SyncSender<Result<LoopbackInfo, String>>,
 ) {
     let init = wasapi::initialize_mta().ok().map_err(|error| error.to_string());
@@ -332,7 +401,7 @@ fn wasapi_loopback_worker(
         return;
     }
 
-    let capture_result = wasapi_capture_loop(&client, &capture, &sender, &stop);
+    let capture_result = wasapi_capture_loop(&client, &capture, &sender, &stop, &metrics);
     if let Err(error) = capture_result
         && let Ok(mut slot) = runtime_error.lock()
     {
@@ -432,6 +501,7 @@ fn wasapi_capture_loop(
     capture: &wasapi::AudioCaptureClient,
     sender: &SyncSender<AudioChunk>,
     stop: &std::sync::atomic::AtomicBool,
+    metrics: &AudioCaptureMetrics,
 ) -> Result<(), String> {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -498,12 +568,10 @@ fn wasapi_capture_loop(
                 channels,
                 timestamp_100ns: Some(buffer_info.timestamp),
             };
-            match sender.try_send(chunk) {
-                Ok(()) => {}
-                Err(std::sync::mpsc::TrySendError::Full(_)) => {
-                    // Never block the WASAPI worker on a slow consumer.
-                }
-                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return Ok(()),
+            // Never block the WASAPI worker on a slow consumer.
+            metrics.record_send(sender.try_send(chunk));
+            if metrics.snapshot().disconnected_chunks > 0 {
+                return Ok(());
             }
         }
     }
@@ -551,6 +619,48 @@ mod tests {
     fn capture_errors_have_readable_messages() {
         assert!(AudioCaptureError::NoInputDevice.to_string().contains("entrada"));
         assert!(AudioCaptureError::DeviceNotFound("Mic".into()).to_string().contains("Mic"));
+    }
+
+    #[test]
+    fn metrics_count_full_and_disconnected_queues() {
+        let metrics = AudioCaptureMetrics::default();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        let chunk = || AudioChunk {
+            samples: vec![0.0],
+            sample_rate: 48_000,
+            channels: 1,
+            timestamp_100ns: None,
+        };
+
+        metrics.record_send(sender.try_send(chunk()));
+        metrics.record_send(sender.try_send(chunk()));
+        drop(receiver);
+        metrics.record_send(sender.try_send(chunk()));
+
+        assert_eq!(
+            metrics.snapshot(),
+            AudioCaptureMetricsSnapshot {
+                dropped_chunks: 1,
+                disconnected_chunks: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn metrics_are_shared_across_clones() {
+        let metrics = AudioCaptureMetrics::default();
+        let callback_metrics = metrics.clone();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(0);
+        drop(receiver);
+
+        callback_metrics.record_send(sender.try_send(AudioChunk {
+            samples: vec![0.0],
+            sample_rate: 48_000,
+            channels: 1,
+            timestamp_100ns: None,
+        }));
+
+        assert_eq!(metrics.snapshot().disconnected_chunks, 1);
     }
 }
 
