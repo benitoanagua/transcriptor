@@ -72,7 +72,7 @@ El lector estricto actual rechaza archivos sin marcador final. La recuperación 
 - [ ] Política de entropía opcional ligada al identificador de sesión/pista.
 - [x] Primitiva writer reutilizable con identidad autenticada de sesión/pista; integración de los dos writers con el coordinador pendiente.
 - [x] Writer de pista con temporal en el mismo directorio, `sync_all` y publicación sin sobrescribir un destino existente.
-- [x] Coordinador de dos pistas: crea `.recording-incomplete` antes de escribir y solo lo elimina después de finalizar ambos contenedores.
+- [x] Coordinador de dos pistas: crea `.recording-incomplete` antes de escribir y solo lo elimina después de finalizar ambos contenedores no vacíos.
 - [ ] Sincronización durable del directorio y recuperación transaccional tras caída entre el cierre de las pistas y la eliminación del marcador.
 - [x] Primitiva de recuperación de prefijos completos autenticados como sesiones incompletas.
 - [x] Persistencia de timestamp QPC por chunk y descriptor PCM autenticado por pista.
