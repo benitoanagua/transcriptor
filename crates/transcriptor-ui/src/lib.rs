@@ -185,7 +185,7 @@ impl TranscriptorApp {
 
     fn studio(&self, ui: &mut egui::Ui) {
         let input_status = device_summary(&self.audio_inventory.inputs, self.audio_inventory.input_error.as_deref(), "No se detectaron entradas de audio");
-        let output_status = device_summary(&self.audio_inventory.outputs, self.audio_inventory.output_error.as_deref(), "No se detectaron salidas de audio; loopback aún no está implementado");
+        let output_status = device_summary(&self.audio_inventory.outputs, self.audio_inventory.output_error.as_deref(), "No se detectaron salidas de audio");
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new("Nueva grabación").size(16.0).strong().color(TEXT));
@@ -197,7 +197,7 @@ impl TranscriptorApp {
 
         ui.columns(2, |columns| {
             device_card(&mut columns[0], "◉", "Micrófono", "Dispositivos de entrada", &input_status);
-            device_card(&mut columns[1], "▣", "Audio del sistema", "Salida detectada · loopback pendiente", &output_status);
+            device_card(&mut columns[1], "▣", "Audio del sistema", "Salida detectada · loopback WASAPI disponible en Windows", &output_status);
         });
 
         ui.add_space(14.0);
