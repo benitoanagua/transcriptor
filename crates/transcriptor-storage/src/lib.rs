@@ -625,37 +625,42 @@ fn aad(header: &[u8; HEADER_LEN], rec: &[u8; RECORD_LEN]) -> Vec<u8> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
     fn key() -> DataKey { DataKey::from_bytes([7; 32]) }
-    fn encrypted(bytes: &[u8]) -> Vec<u8> {
-        let identity = TrackIdentity::new([0x11; 16], TrackKind::Microphone);
-        let mut w = EncryptedTrackWriter::new(Vec::new(), key(), identity).unwrap();
-        w.write_audio(bytes).unwrap();
-        w.finish().unwrap()
+    fn format() -> AudioFormat { AudioFormat::new(48_000, 1, SampleFormat::I16) }
+    fn identity() -> TrackIdentity {
+        TrackIdentity::new([0x11; 16], TrackKind::Microphone)
     }
+    fn encrypted(bytes: &[u8]) -> Vec<u8> {
+        let mut writer = EncryptedTrackWriter::new(Vec::new(), key(), identity(), format()).unwrap();
+        if !bytes.is_empty() { writer.write_chunk(123_456, bytes).unwrap(); }
+        writer.finish().unwrap()
+    }
+
     #[test]
     fn dual_track_writer_removes_incomplete_marker_only_after_both_tracks_finish() {
         let dir = tempfile::tempdir().unwrap();
         let session_id = [0x42; 16];
         let mut writer = DualTrackWriter::create(
-            dir.path(), session_id, key(), DataKey::from_bytes([8; 32]),
+            dir.path(), session_id, key(), format(), DataKey::from_bytes([8; 32]), format(),
         ).unwrap();
         assert!(dir.path().join(".recording-incomplete").exists());
-        writer.write_microphone(b"mic").unwrap();
-        writer.write_system_audio(b"system").unwrap();
+        writer.write_microphone(123_456, b"mic!").unwrap();
+        writer.write_system_audio(123_456, b"system!!").unwrap();
         writer.finish().unwrap();
         assert!(!dir.path().join(".recording-incomplete").exists());
 
         let mic = std::fs::read(dir.path().join("yo.trn")).unwrap();
         let system = std::fs::read(dir.path().join("cliente.trn")).unwrap();
-        assert_eq!(decrypt_all(Cursor::new(mic), key()).unwrap(), b"mic");
-        assert_eq!(decrypt_all(Cursor::new(system), DataKey::from_bytes([8; 32])).unwrap(), b"system");
+        assert_eq!(decrypt_all(Cursor::new(mic), key()).unwrap(), b"mic!");
+        assert_eq!(decrypt_all(Cursor::new(system), DataKey::from_bytes([8; 32])).unwrap(), b"system!!");
     }
 
     #[test]
     fn dropping_dual_track_writer_keeps_session_incomplete_marker() {
         let dir = tempfile::tempdir().unwrap();
         let writer = DualTrackWriter::create(
-            dir.path(), [0x24; 16], key(), DataKey::from_bytes([8; 32]),
+            dir.path(), [0x24; 16], key(), format(), DataKey::from_bytes([8; 32]), format(),
         ).unwrap();
         drop(writer);
         assert!(dir.path().join(".recording-incomplete").exists());
@@ -665,14 +670,13 @@ mod tests {
     fn atomic_writer_publishes_only_finished_encrypted_track() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("yo.trn");
-        let identity = TrackIdentity::new([0x11; 16], TrackKind::Microphone);
-        let mut writer = AtomicTrackWriter::create(&path, key(), identity).unwrap();
-        writer.write_audio(b"private audio").unwrap();
+        let mut writer = AtomicTrackWriter::create(&path, key(), identity(), format()).unwrap();
+        writer.write_chunk(123_456, b"private audio!").unwrap();
         assert!(!path.exists());
         let published = writer.finish().unwrap();
         assert_eq!(published, path);
         let encrypted = std::fs::read(&path).unwrap();
-        assert_eq!(decrypt_all(std::io::Cursor::new(encrypted), key()).unwrap(), b"private audio");
+        assert_eq!(decrypt_all(Cursor::new(encrypted), key()).unwrap(), b"private audio!");
     }
 
     #[test]
@@ -680,9 +684,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("yo.trn");
         std::fs::write(&path, b"keep").unwrap();
-        let identity = TrackIdentity::new([0x11; 16], TrackKind::Microphone);
         assert!(matches!(
-            AtomicTrackWriter::create(&path, key(), identity),
+            AtomicTrackWriter::create(&path, key(), identity(), format()),
             Err(ContainerError::Io(ref error)) if error.kind() == std::io::ErrorKind::AlreadyExists
         ));
         assert_eq!(std::fs::read(path).unwrap(), b"keep");
@@ -699,25 +702,59 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_empty_and_multi_block() {
-        for bytes in [Vec::new(), vec![0x5a; BLOCK_SIZE * 2 + 19]] {
-            assert_eq!(decrypt_all(Cursor::new(encrypted(&bytes)), key()).unwrap(), bytes);
-        }
+    fn round_trip_empty_and_multi_chunk_tracks() {
+        let empty = encrypted(&[]);
+        assert_eq!(decrypt_all(Cursor::new(empty), key()).unwrap(), Vec::<u8>::new());
+
+        let mut writer = EncryptedTrackWriter::new(Vec::new(), key(), identity(), format()).unwrap();
+        writer.write_chunk(100, &vec![0x5a; BLOCK_SIZE]).unwrap();
+        writer.write_chunk(200, &vec![0x6b; 20]).unwrap();
+        let expected = [vec![0x5a; BLOCK_SIZE], vec![0x6b; 20]].concat();
+        assert_eq!(decrypt_all(Cursor::new(writer.finish().unwrap()), key()).unwrap(), expected);
     }
+
+    #[test]
+    fn decrypted_chunks_preserve_qpc_timestamps_and_audio_format() {
+        let mut writer = EncryptedTrackWriter::new(Vec::new(), key(), identity(), format()).unwrap();
+        writer.write_chunk(10_000, b"abcd").unwrap();
+        writer.write_chunk(20_000, b"efgh").unwrap();
+        let bytes = writer.finish().unwrap();
+        let mut chunks = Vec::new();
+        let report = decrypt_chunks(Cursor::new(bytes), key(), |metadata, pcm| {
+            chunks.push((metadata, pcm.to_vec()));
+            Ok(())
+        }).unwrap();
+        assert_eq!(report.descriptor.identity, identity());
+        assert_eq!(report.descriptor.format, format());
+        assert_eq!(chunks[0].0.timestamp_100ns, 10_000);
+        assert_eq!(chunks[1].0.timestamp_100ns, 20_000);
+        assert_eq!(chunks[0].1, b"abcd");
+        assert_eq!(chunks[1].1, b"efgh");
+    }
+
+    #[test]
+    fn rejects_regressing_chunk_timestamps_and_unaligned_pcm() {
+        let mut writer = EncryptedTrackWriter::new(Vec::new(), key(), identity(), format()).unwrap();
+        writer.write_chunk(20_000, b"abcd").unwrap();
+        assert!(matches!(writer.write_chunk(10_000, b"efgh"), Err(ContainerError::InvalidRecord)));
+        assert!(matches!(writer.write_chunk(30_000, b"odd"), Err(ContainerError::InvalidRecord)));
+    }
+
     #[test]
     fn recovery_returns_authenticated_prefix_as_incomplete_without_final_record() {
-        let complete = encrypted(b"recoverable audio");
+        let complete = encrypted(b"recoverable audio!");
         let truncated = &complete[..complete.len() - (RECORD_LEN + TAG_LEN)];
         let mut recovered = Vec::new();
         let report = recover_authenticated_prefix(Cursor::new(truncated), &mut recovered, key()).unwrap();
         assert!(!report.complete);
-        assert_eq!(report.plaintext_bytes, b"recoverable audio".len() as u64);
-        assert_eq!(recovered, b"recoverable audio");
+        assert_eq!(report.plaintext_bytes, b"recoverable audio!".len() as u64);
+        assert_eq!(report.descriptor.format, format());
+        assert_eq!(recovered, b"recoverable audio!");
     }
 
     #[test]
     fn recovery_rejects_a_complete_record_with_bad_authentication() {
-        let mut bytes = encrypted(b"corrupted audio");
+        let mut bytes = encrypted(b"corrupted audio!");
         bytes[HEADER_LEN + RECORD_LEN] ^= 1;
         assert!(matches!(
             recover_authenticated_prefix(Cursor::new(bytes), Vec::new(), key()),
@@ -726,9 +763,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_modified_session_or_track_metadata() {
-        for (offset, mask) in [(17, 1), (33, 3)] {
-            let mut bytes = encrypted(b"audio");
+    fn rejects_modified_session_track_or_audio_format_metadata() {
+        for (offset, mask) in [(17, 1), (33, 3), (34, 1)] {
+            let mut bytes = encrypted(b"audio!");
             bytes[offset] ^= mask;
             assert!(matches!(
                 decrypt_all(Cursor::new(bytes), key()),
@@ -739,26 +776,29 @@ mod tests {
 
     #[test]
     fn rejects_modified_ciphertext() {
-        let mut bytes = encrypted(b"private audio");
+        let mut bytes = encrypted(b"private audio!");
         bytes[HEADER_LEN + RECORD_LEN] ^= 0x40;
         assert!(matches!(decrypt_all(Cursor::new(bytes), key()), Err(ContainerError::Authentication)));
     }
+
     #[test]
     fn rejects_truncation_without_final_marker() {
-        let mut bytes = encrypted(b"audio");
+        let mut bytes = encrypted(b"audio!");
         bytes.truncate(bytes.len() - 10);
         assert!(matches!(decrypt_all(Cursor::new(bytes), key()), Err(ContainerError::Truncated)));
     }
+
     #[test]
     fn rejects_trailing_data() {
-        let mut bytes = encrypted(b"audio");
+        let mut bytes = encrypted(b"audio!");
         bytes.push(0);
         assert!(matches!(decrypt_all(Cursor::new(bytes), key()), Err(ContainerError::TrailingData)));
     }
+
     #[test]
     fn rejects_wrong_key() {
         assert!(matches!(
-            decrypt_all(Cursor::new(encrypted(b"audio")), DataKey::from_bytes([8; 32])),
+            decrypt_all(Cursor::new(encrypted(b"audio!")), DataKey::from_bytes([8; 32])),
             Err(ContainerError::Authentication)
         ));
     }
