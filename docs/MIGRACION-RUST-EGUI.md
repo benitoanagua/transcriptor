@@ -157,13 +157,13 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 - [x] Implementar API de captura de micrófono con stream CPAL, conversión a muestras `f32` y canal acotado no bloqueante.
 - [x] Implementar primera versión del adaptador loopback con `wasapi` en un hilo dedicado, endpoint de salida y modo compartido.
 - [x] Drenar paquetes a un canal acotado sin bloquear el hilo de captura; conservar timestamp WASAPI y convertir PCM float32/int16/int32 a f32.
-- [ ] Confirmar compilación Clippy/check/test en CI Windows para esta implementación y ajustar cualquier incompatibilidad detectada.
+- [x] Confirmar compilación Clippy/check/test en CI Windows para esta implementación; el run `47768843277` terminó verde en Windows.
 - [ ] Validar captura real, continuidad, formato y parada en hardware Windows.
 - [ ] Integrar ciclo de vida start/stop y drenaje de audio fuera del hilo de renderizado.
 - [ ] Implementar sincronización, escritura cifrada independiente, niveles y reproducción.
 - [ ] Validar en hardware Windows real, incluidas desconexiones, errores y cierre.
 
-**Estado:** enumeración, API de captura de micrófono y primera implementación loopback WASAPI están en la rama. La compilación automatizada de loopback está pendiente; validación de hardware, alineación temporal entre pistas, persistencia cifrada e integración UI siguen pendientes. La captura todavía no habilita el botón de grabación.
+**Estado:** enumeración, API de captura de micrófono y primera implementación loopback WASAPI están en la rama. Clippy, `cargo check` y tests pasaron en CI sobre `windows-latest` (run `47768843277`). Esto valida compilación y pruebas automatizadas, no el funcionamiento con hardware físico. Siguen pendientes la validación de hardware, alineación temporal entre pistas, contabilización de paquetes descartados, persistencia cifrada e integración UI. La captura todavía no habilita el botón de grabación.
 
 ### Fase 5 — Whisper y release
 - Ejecución local, progreso y cancelación.
