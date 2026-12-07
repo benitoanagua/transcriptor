@@ -551,7 +551,7 @@ where
         if kind == DATA && report.last_timestamp_100ns.is_some_and(|last| timestamp < last) {
             return Err(ContainerError::InvalidRecord);
         }
-        if kind == DATA && (length == 0 || length % descriptor.format.frame_bytes() != 0) {
+        if kind == DATA && (length == 0 || !length.is_multiple_of(descriptor.format.frame_bytes())) {
             return Err(ContainerError::InvalidRecord);
         }
         let mut encrypted = vec![0; length + TAG_LEN];
