@@ -14,6 +14,54 @@ const DATA: u8 = 1;
 const FINAL: u8 = 2;
 pub const BLOCK_SIZE: usize = 64 * 1024;
 
+
+const KEY_MAGIC: &[u8; 8] = b"TRNKEY02";
+const MAX_PROTECTED_KEY_BYTES: usize = 16 * 1024;
+
+/// Versioned on-disk envelope containing only a platform-protected data key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProtectedKeyEnvelope {
+    protected_key: Vec<u8>,
+}
+impl ProtectedKeyEnvelope {
+    pub fn new(protected_key: Vec<u8>) -> Result<Self, KeyEnvelopeError> {
+        if protected_key.is_empty() || protected_key.len() > MAX_PROTECTED_KEY_BYTES {
+            return Err(KeyEnvelopeError::InvalidLength);
+        }
+        Ok(Self { protected_key })
+    }
+    pub fn protected_key(&self) -> &[u8] { &self.protected_key }
+    pub fn encode(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(12 + self.protected_key.len());
+        bytes.extend_from_slice(KEY_MAGIC);
+        bytes.extend_from_slice(&(self.protected_key.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&self.protected_key);
+        bytes
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, KeyEnvelopeError> {
+        if bytes.len() < 12 || &bytes[..8] != KEY_MAGIC {
+            return Err(KeyEnvelopeError::InvalidHeader);
+        }
+        let length = u32::from_le_bytes(bytes[8..12].try_into().expect("fixed slice")) as usize;
+        if length == 0 || length > MAX_PROTECTED_KEY_BYTES || bytes.len() != 12 + length {
+            return Err(KeyEnvelopeError::InvalidLength);
+        }
+        Self::new(bytes[12..].to_vec())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyEnvelopeError { InvalidHeader, InvalidLength }
+impl std::fmt::Display for KeyEnvelopeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidHeader => write!(f, "invalid protected-key envelope header"),
+            Self::InvalidLength => write!(f, "invalid protected-key envelope length"),
+        }
+    }
+}
+impl std::error::Error for KeyEnvelopeError {}
+
 pub struct DataKey([u8; 32]);
 impl DataKey {
     pub fn generate() -> Self {
@@ -175,6 +223,16 @@ mod tests {
         w.write_audio(bytes).unwrap();
         w.finish().unwrap()
     }
+    #[test]
+    fn protected_key_envelope_round_trip_and_rejects_trailing_bytes() {
+        let envelope = ProtectedKeyEnvelope::new(vec![1, 2, 3, 4]).unwrap();
+        let encoded = envelope.encode();
+        assert_eq!(ProtectedKeyEnvelope::decode(&encoded).unwrap(), envelope);
+        let mut with_trailing = encoded;
+        with_trailing.push(0);
+        assert_eq!(ProtectedKeyEnvelope::decode(&with_trailing), Err(KeyEnvelopeError::InvalidLength));
+    }
+
     #[test]
     fn round_trip_empty_and_multi_block() {
         for bytes in [Vec::new(), vec![0x5a; BLOCK_SIZE * 2 + 19]] {
