@@ -168,6 +168,7 @@ pub struct EncryptedTrackWriter<W: Write> {
     key: DataKey,
     header: [u8; HEADER_LEN],
     sequence: u32,
+    audio_records: u32,
     last_timestamp_100ns: Option<u64>,
 }
 impl<W: Write> EncryptedTrackWriter<W> {
@@ -189,7 +190,7 @@ impl<W: Write> EncryptedTrackWriter<W> {
         header[40] = format.sample_format as u8;
         output.write_all(&header)?;
         Ok(Self {
-            output, key, header, sequence: 0, last_timestamp_100ns: None,
+            output, key, header, sequence: 0, audio_records: 0, last_timestamp_100ns: None,
         })
     }
 
@@ -203,9 +204,12 @@ impl<W: Write> EncryptedTrackWriter<W> {
             return Err(ContainerError::InvalidRecord);
         }
         self.write_record(DATA, timestamp_100ns, bytes)?;
+        self.audio_records = self.audio_records.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
         self.last_timestamp_100ns = Some(timestamp_100ns);
         Ok(())
     }
+
+    fn has_audio_records(&self) -> bool { self.audio_records > 0 }
 
     fn audio_format(&self) -> AudioFormat {
         AudioFormat {
@@ -395,6 +399,9 @@ impl AtomicTrackWriter {
 
     /// Flushes and atomically publishes without replacing an existing destination.
     pub fn finish(mut self) -> Result<std::path::PathBuf, ContainerError> {
+        if !self.writer.as_ref().is_some_and(EncryptedTrackWriter::has_audio_records) {
+            return Err(ContainerError::InvalidRecord);
+        }
         let temporary = self.writer.take().ok_or(ContainerError::InvalidRecord)?.finish()?;
         temporary.as_file().sync_all()?;
         temporary.persist_noclobber(&self.final_path)
@@ -677,6 +684,15 @@ mod tests {
         assert_eq!(published, path);
         let encrypted = std::fs::read(&path).unwrap();
         assert_eq!(decrypt_all(Cursor::new(encrypted), key()).unwrap(), b"private audio!");
+    }
+
+    #[test]
+    fn atomic_writer_refuses_to_publish_an_empty_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("yo.trn");
+        let writer = AtomicTrackWriter::create(&path, key(), identity(), format()).unwrap();
+        assert!(matches!(writer.finish(), Err(ContainerError::InvalidRecord)));
+        assert!(!path.exists());
     }
 
     #[test]
