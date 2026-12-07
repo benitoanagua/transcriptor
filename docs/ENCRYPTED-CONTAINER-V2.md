@@ -69,7 +69,8 @@ El lector estricto actual rechaza archivos sin marcador final. La recuperación 
 - [x] Primitiva writer reutilizable con identidad autenticada de sesión/pista; integración de los dos writers con el coordinador pendiente.
 - [x] Writer de pista con temporal en el mismo directorio, `sync_all` y publicación sin sobrescribir un destino existente.
 - [ ] Finalización transaccional conjunta de ambas pistas y sincronización durable del directorio.
-- [ ] Recuperación de prefijos autenticados como sesiones incompletas.
+- [x] Primitiva de recuperación de prefijos completos autenticados como sesiones incompletas.
+- [ ] Integración de recuperación con marcador `.recording-incomplete`, biblioteca y reanudación de sesión.
 - [ ] ACL NTFS y rechazo de reparse points.
 - [ ] Integración con CaptureCoordinator y cierre coordinado de dos pistas.
 - [ ] Validación de fallos, disco lleno y cortes de energía en Windows real.
