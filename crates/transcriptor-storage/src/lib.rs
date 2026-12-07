@@ -591,9 +591,8 @@ pub fn decrypt_to<R: Read, W: Write>(
     Ok(report.plaintext_bytes)
 }
 
-/// Convenience helper for tests and small payloads. Production callers should
-/// use decrypt_to with a protected temporary file and publish it only on success.
-pub fn decrypt_all<R: Read>(input: R, key: DataKey) -> Result<Vec<u8>, ContainerError> {
+#[cfg(test)]
+fn decrypt_all<R: Read>(input: R, key: DataKey) -> Result<Vec<u8>, ContainerError> {
     let mut output = Vec::new();
     if let Err(error) = decrypt_to(input, &mut output, key) {
         output.zeroize();
