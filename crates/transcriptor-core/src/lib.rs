@@ -6,6 +6,7 @@
 //! before their chunks are persisted.
 
 pub mod capture;
+pub mod timeline;
 
 use std::time::Duration;
 
