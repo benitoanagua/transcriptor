@@ -342,7 +342,7 @@ fn wasapi_loopback_worker(
     runtime_error: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     startup: std::sync::mpsc::SyncSender<Result<LoopbackInfo, String>>,
 ) {
-    let init = wasapi::initialize_mta().map_err(|error| error.to_string());
+    let init = wasapi::initialize_mta().ok().map_err(|error| error.to_string());
     if let Err(error) = init {
         let _ = startup.send(Err(format!("No se pudo inicializar COM: {error}")));
         return;
@@ -353,7 +353,7 @@ fn wasapi_loopback_worker(
         Ok(setup) => setup,
         Err(error) => {
             let _ = startup.send(Err(error));
-            wasapi::deinitialize();
+            deinitialize_wasapi_com();
             return;
         }
     };
@@ -377,6 +377,16 @@ fn wasapi_loopback_worker(
     drop(capture);
     drop(client);
     wasapi::deinitialize();
+}
+
+
+#[cfg(target_os = "windows")]
+fn deinitialize_wasapi_com() {
+    // SAFETY: this helper is called only on the worker thread after a successful
+    // initialize_mta(), and only after every WASAPI object on that thread is dropped.
+    unsafe {
+        wasapi::deinitialize();
+    }
 }
 
 #[cfg(target_os = "windows")]
