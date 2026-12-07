@@ -313,6 +313,83 @@ impl AtomicTrackWriter {
     }
 }
 
+/// Coordinates the two encrypted tracks and keeps the session incomplete marker
+/// until both track files have been finalized successfully.
+pub struct DualTrackWriter {
+    microphone: Option<AtomicTrackWriter>,
+    system_audio: Option<AtomicTrackWriter>,
+    marker_path: std::path::PathBuf,
+    failed: bool,
+}
+impl DualTrackWriter {
+    pub fn create(
+        directory: impl AsRef<std::path::Path>,
+        session_id: [u8; 16],
+        microphone_key: DataKey,
+        system_audio_key: DataKey,
+    ) -> Result<Self, ContainerError> {
+        use std::fs::{self, OpenOptions};
+        let directory = directory.as_ref();
+        if !directory.is_dir() {
+            return Err(ContainerError::Io(io::Error::new(
+                io::ErrorKind::NotFound, "session directory does not exist",
+            )));
+        }
+        let marker_path = directory.join(".recording-incomplete");
+        let mut marker = OpenOptions::new().write(true).create_new(true).open(&marker_path)?;
+        marker.write_all(b"TRNSESSION1")?;
+        marker.write_all(&session_id)?;
+        marker.sync_all()?;
+        drop(marker);
+
+        let microphone = AtomicTrackWriter::create(
+            directory.join("yo.trn"),
+            microphone_key,
+            TrackIdentity::new(session_id, TrackKind::Microphone),
+        )?;
+        let system_audio = AtomicTrackWriter::create(
+            directory.join("cliente.trn"),
+            system_audio_key,
+            TrackIdentity::new(session_id, TrackKind::SystemAudio),
+        )?;
+        // Ensure the directory itself is still present before returning the coordinator.
+        if !fs::metadata(directory)?.is_dir() {
+            return Err(ContainerError::InvalidRecord);
+        }
+        Ok(Self {
+            microphone: Some(microphone),
+            system_audio: Some(system_audio),
+            marker_path,
+            failed: false,
+        })
+    }
+
+    pub fn write_microphone(&mut self, bytes: &[u8]) -> Result<(), ContainerError> {
+        let result = self.microphone.as_mut()
+            .ok_or(ContainerError::InvalidRecord)?
+            .write_audio(bytes);
+        if result.is_err() { self.failed = true; }
+        result
+    }
+
+    pub fn write_system_audio(&mut self, bytes: &[u8]) -> Result<(), ContainerError> {
+        let result = self.system_audio.as_mut()
+            .ok_or(ContainerError::InvalidRecord)?
+            .write_audio(bytes);
+        if result.is_err() { self.failed = true; }
+        result
+    }
+
+    /// Finalizes both tracks, then removes the incomplete marker as the last step.
+    pub fn finish(mut self) -> Result<(), ContainerError> {
+        if self.failed { return Err(ContainerError::InvalidRecord); }
+        self.microphone.take().ok_or(ContainerError::InvalidRecord)?.finish()?;
+        self.system_audio.take().ok_or(ContainerError::InvalidRecord)?.finish()?;
+        std::fs::remove_file(&self.marker_path)?;
+        Ok(())
+    }
+}
+
 /// Streams authenticated plaintext blocks to a caller-owned temporary sink.
 /// The sink must not be published unless this function returns Ok: a later
 /// truncated or unauthenticated record invalidates the whole track.
@@ -396,6 +473,35 @@ mod tests {
         w.write_audio(bytes).unwrap();
         w.finish().unwrap()
     }
+    #[test]
+    fn dual_track_writer_removes_incomplete_marker_only_after_both_tracks_finish() {
+        let dir = tempfile::tempdir().unwrap();
+        let session_id = [0x42; 16];
+        let mut writer = DualTrackWriter::create(
+            dir.path(), session_id, key(), DataKey::from_bytes([8; 32]),
+        ).unwrap();
+        assert!(dir.path().join(".recording-incomplete").exists());
+        writer.write_microphone(b"mic").unwrap();
+        writer.write_system_audio(b"system").unwrap();
+        writer.finish().unwrap();
+        assert!(!dir.path().join(".recording-incomplete").exists());
+
+        let mic = std::fs::read(dir.path().join("yo.trn")).unwrap();
+        let system = std::fs::read(dir.path().join("cliente.trn")).unwrap();
+        assert_eq!(decrypt_all(Cursor::new(mic), key()).unwrap(), b"mic");
+        assert_eq!(decrypt_all(Cursor::new(system), DataKey::from_bytes([8; 32])).unwrap(), b"system");
+    }
+
+    #[test]
+    fn dropping_dual_track_writer_keeps_session_incomplete_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let writer = DualTrackWriter::create(
+            dir.path(), [0x24; 16], key(), DataKey::from_bytes([8; 32]),
+        ).unwrap();
+        drop(writer);
+        assert!(dir.path().join(".recording-incomplete").exists());
+    }
+
     #[test]
     fn atomic_writer_publishes_only_finished_encrypted_track() {
         let dir = tempfile::tempdir().unwrap();
