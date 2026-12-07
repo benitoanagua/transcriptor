@@ -7,8 +7,8 @@ use std::io::{self, Read, Write};
 use zeroize::Zeroize;
 
 const MAGIC: &[u8; 8] = b"TRNCRYP2";
-const HEADER_LEN: usize = 34;
-const RECORD_LEN: usize = 9;
+const HEADER_LEN: usize = 41;
+const RECORD_LEN: usize = 17;
 const TAG_LEN: usize = 16;
 const DATA: u8 = 1;
 const FINAL: u8 = 2;
@@ -78,6 +78,49 @@ impl TrackIdentity {
     }
 }
 
+/// PCM representation stored in the authenticated track header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SampleFormat { F32 = 1, I16 = 2, U16 = 3 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AudioFormat {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub sample_format: SampleFormat,
+}
+impl AudioFormat {
+    pub const fn new(sample_rate: u32, channels: u16, sample_format: SampleFormat) -> Self {
+        Self { sample_rate, channels, sample_format }
+    }
+    fn validate(self) -> Result<(), ContainerError> {
+        if !(8_000..=384_000).contains(&self.sample_rate) || !(1..=32).contains(&self.channels) {
+            return Err(ContainerError::InvalidHeader);
+        }
+        Ok(())
+    }
+    fn frame_bytes(self) -> usize {
+        let sample_bytes = match self.sample_format {
+            SampleFormat::F32 => 4,
+            SampleFormat::I16 | SampleFormat::U16 => 2,
+        };
+        sample_bytes * self.channels as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackDescriptor {
+    pub identity: TrackIdentity,
+    pub format: AudioFormat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AudioChunkMetadata {
+    pub sequence: u32,
+    /// Capture timestamp in the shared Windows QPC 100 ns time domain.
+    pub timestamp_100ns: u64,
+}
+
 pub struct DataKey([u8; 32]);
 impl DataKey {
     pub fn generate() -> Self {
@@ -121,46 +164,83 @@ impl From<io::Error> for ContainerError {
 }
 
 pub struct EncryptedTrackWriter<W: Write> {
-    output: W, key: DataKey, header: [u8; HEADER_LEN], sequence: u32,
+    output: W,
+    key: DataKey,
+    header: [u8; HEADER_LEN],
+    sequence: u32,
+    last_timestamp_100ns: Option<u64>,
 }
 impl<W: Write> EncryptedTrackWriter<W> {
-    pub fn new(mut output: W, key: DataKey, identity: TrackIdentity) -> Result<Self, ContainerError> {
+    pub fn new(
+        mut output: W,
+        key: DataKey,
+        identity: TrackIdentity,
+        format: AudioFormat,
+    ) -> Result<Self, ContainerError> {
+        format.validate()?;
         let mut header = [0; HEADER_LEN];
         header[..8].copy_from_slice(MAGIC);
         header[8] = 2;
         rand::rngs::OsRng.fill_bytes(&mut header[9..17]);
         header[17..33].copy_from_slice(&identity.session_id);
         header[33] = identity.kind as u8;
+        header[34..38].copy_from_slice(&format.sample_rate.to_le_bytes());
+        header[38..40].copy_from_slice(&format.channels.to_le_bytes());
+        header[40] = format.sample_format as u8;
         output.write_all(&header)?;
-        Ok(Self { output, key, header, sequence: 0 })
+        Ok(Self {
+            output, key, header, sequence: 0, last_timestamp_100ns: None,
+        })
     }
-    pub fn write_audio(&mut self, mut bytes: &[u8]) -> Result<(), ContainerError> {
-        while !bytes.is_empty() {
-            let n = bytes.len().min(BLOCK_SIZE);
-            self.write_record(DATA, &bytes[..n])?;
-            bytes = &bytes[n..];
+
+    /// Writes one timestamped PCM chunk. The caller should size capture chunks
+    /// so each fits in one authenticated record (at most 64 KiB).
+    pub fn write_chunk(&mut self, timestamp_100ns: u64, bytes: &[u8]) -> Result<(), ContainerError> {
+        if bytes.is_empty() || bytes.len() > BLOCK_SIZE
+            || bytes.len() % self.audio_format().frame_bytes() != 0
+            || self.last_timestamp_100ns.is_some_and(|last| timestamp_100ns < last)
+        {
+            return Err(ContainerError::InvalidRecord);
         }
+        self.write_record(DATA, timestamp_100ns, bytes)?;
+        self.last_timestamp_100ns = Some(timestamp_100ns);
         Ok(())
     }
-    fn write_record(&mut self, kind: u8, plain: &[u8]) -> Result<(), ContainerError> {
-        let seq = self.sequence;
-        if seq == u32::MAX { return Err(ContainerError::SequenceExhausted); }
-        let len = u32::try_from(plain.len()).map_err(|_| ContainerError::InvalidRecord)?;
-        let mut rec = [0; RECORD_LEN];
-        rec[0] = kind;
-        rec[1..5].copy_from_slice(&seq.to_le_bytes());
-        rec[5..9].copy_from_slice(&len.to_le_bytes());
-        let aad = aad(&self.header, &rec);
-        let nonce = nonce(&self.header, seq);
-        let encrypted = self.key.cipher().encrypt(&nonce, Payload { msg: plain, aad: &aad })
+
+    fn audio_format(&self) -> AudioFormat {
+        AudioFormat {
+            sample_rate: u32::from_le_bytes(self.header[34..38].try_into().expect("fixed slice")),
+            channels: u16::from_le_bytes(self.header[38..40].try_into().expect("fixed slice")),
+            sample_format: match self.header[40] {
+                1 => SampleFormat::F32,
+                2 => SampleFormat::I16,
+                _ => SampleFormat::U16,
+            },
+        }
+    }
+
+    fn write_record(&mut self, kind: u8, timestamp_100ns: u64, plain: &[u8]) -> Result<(), ContainerError> {
+        let sequence = self.sequence;
+        if sequence == u32::MAX { return Err(ContainerError::SequenceExhausted); }
+        let length = u32::try_from(plain.len()).map_err(|_| ContainerError::InvalidRecord)?;
+        let mut record = [0; RECORD_LEN];
+        record[0] = kind;
+        record[1..5].copy_from_slice(&sequence.to_le_bytes());
+        record[5..13].copy_from_slice(&timestamp_100ns.to_le_bytes());
+        record[13..17].copy_from_slice(&length.to_le_bytes());
+        let associated = aad(&self.header, &record);
+        let nonce = nonce(&self.header, sequence);
+        let encrypted = self.key.cipher()
+            .encrypt(&nonce, Payload { msg: plain, aad: &associated })
             .map_err(|_| ContainerError::Authentication)?;
-        self.output.write_all(&rec)?;
+        self.output.write_all(&record)?;
         self.output.write_all(&encrypted)?;
         self.sequence += 1;
         Ok(())
     }
+
     pub fn finish(mut self) -> Result<W, ContainerError> {
-        self.write_record(FINAL, &[])?;
+        self.write_record(FINAL, 0, &[])?;
         self.output.flush()?;
         Ok(self.output)
     }
