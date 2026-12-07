@@ -19,7 +19,7 @@ La migración no debe degradar la privacidad, integridad ni recuperación de ses
 | GUI | egui |
 | Aplicación de escritorio | eframe |
 | Renderizado | eframe con backend Glow/OpenGL (`glow`) para la primera iteración |
-| Audio Windows | WASAPI nativo; evaluar crates existentes antes de adoptar una abstracción |
+| Audio Windows | CPAL para micrófono; crate `wasapi` como adaptador de loopback WASAPI |
 | Transcripción | whisper.cpp como proceso local inicialmente |
 | Criptografía | AES-256-GCM mediante crate auditado |
 | Protección de claves | Windows DPAPI (CurrentUser) |
@@ -37,6 +37,8 @@ No asumir que cpal resuelve por sí solo la captura loopback de WASAPI. La captu
 - La UI no debe ejecutar trabajo pesado ni bloquear el hilo de renderizado.
 - Comunicar procesos mediante comandos, eventos y canales acotados.
 - Mantener captura, cifrado y escritura en pistas independientes.
+- En Windows, mantener inicialización COM, interfaces WASAPI y su destrucción dentro de un hilo de captura dedicado; no transferir interfaces COM al hilo de UI.
+- Configurar loopback sobre un endpoint de salida en modo compartido (`AUDCLNT_STREAMFLAGS_LOOPBACK`); no tratarlo como un dispositivo de entrada físico ni inferir su disponibilidad a partir del inventario de micrófonos.
 - No guardar audio temporal en claro salvo los pasos estrictamente necesarios para interoperar con Whisper; proteger directorios y limpiar temporales en todos los caminos de salida.
 - No iniciar transcripción de sesiones incompletas.
 - Toda operación destructiva requiere confirmación explícita.
@@ -153,7 +155,8 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 ### Fase 4 — Audio
 - [x] Crear crate `transcriptor-audio` y enumerar dispositivos de entrada/salida mediante CPAL.
 - [x] Implementar API de captura de micrófono con stream CPAL, conversión a muestras `f32` y canal acotado no bloqueante.
-- [ ] Diseñar e implementar captura loopback WASAPI para audio del sistema; no asumir que CPAL la proporciona.
+- [ ] Implementar adaptador loopback con `wasapi` en un hilo dedicado, endpoint de salida y modo compartido; drenar paquetes de captura hacia un canal acotado.
+- [ ] Verificar la compatibilidad de la versión elegida del crate y la configuración de búferes mediante CI Windows antes de integrar.
 - [ ] Integrar ciclo de vida start/stop y drenaje de audio fuera del hilo de renderizado.
 - [ ] Implementar sincronización, escritura cifrada independiente, niveles y reproducción.
 - [ ] Validar en hardware Windows real, incluidas desconexiones, errores y cierre.
