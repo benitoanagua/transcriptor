@@ -85,7 +85,7 @@ impl super::DualTrackWriter {
         // The session marker is created before any key metadata. If either
         // envelope write fails, dropping this writer leaves the session incomplete.
         let writer = Self::create(
-            &directory,
+            directory.as_ref(),
             session_id,
             microphone_key,
             microphone_format,
