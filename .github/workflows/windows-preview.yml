@@ -1,0 +1,41 @@
+name: Windows Preview
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build Transcriptor desktop app
+        run: cargo build --release --target x86_64-pc-windows-msvc -p transcriptor-app
+      - name: Package preview
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/transcriptor.exe dist/
+          @"
+          Transcriptor Windows Preview
+
+          This is an early UI preview of the Rust + egui migration.
+          Audio recording is intentionally disabled. Do not use this build
+          for recording calls or storing sensitive audio.
+          "@ | Set-Content dist/LEEME.txt
+          Compress-Archive -Path dist/* -DestinationPath transcriptor-windows-x64-preview.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transcriptor-windows-x64-preview
+          path: transcriptor-windows-x64-preview.zip
+          if-no-files-found: error
+          retention-days: 14
