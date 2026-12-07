@@ -156,7 +156,7 @@ impl TranscriptorApp {
                     .inner_margin(egui::Margin::symmetric(26, 16))
                     .stroke(Stroke::new(1.0, BORDER)),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(self.active_page.title()).size(19.0).strong().color(TEXT));
@@ -259,7 +259,7 @@ impl eframe::App for TranscriptorApp {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(26)))
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
