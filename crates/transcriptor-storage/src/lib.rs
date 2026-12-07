@@ -223,7 +223,7 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
         }
         let associated = aad(&header, &record);
         let nonce_value = nonce(&header, sequence);
-        let plaintext = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
+        let mut plaintext = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
             .map_err(|_| ContainerError::Authentication)?;
         if kind == FINAL {
             let mut trailing = [0; 1];
@@ -233,7 +233,9 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
             return Ok(report);
         }
         if plaintext.len() != length { return Err(ContainerError::InvalidRecord); }
-        output.write_all(&plaintext)?;
+        let write_result = output.write_all(&plaintext);
+        plaintext.zeroize();
+        write_result?;
         report.plaintext_bytes = report.plaintext_bytes
             .checked_add(length as u64).ok_or(ContainerError::InvalidRecord)?;
         report.authenticated_audio_records = report.authenticated_audio_records
@@ -277,7 +279,9 @@ impl AtomicTrackWriter {
     ) -> Result<Self, ContainerError> {
         use std::fs;
         let final_path = final_path.as_ref().to_path_buf();
-        let parent = final_path.parent().ok_or(ContainerError::InvalidRecord)?;
+        let parent = final_path.parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
         if !parent.is_dir() {
             return Err(ContainerError::Io(io::Error::new(
                 io::ErrorKind::NotFound, "track destination directory does not exist",
@@ -349,7 +353,9 @@ pub fn decrypt_to<R: Read, W: Write>(
             }
         }
         if plain.len() != len { return Err(ContainerError::InvalidRecord); }
-        output.write_all(&plain)?;
+        let write_result = output.write_all(&plain);
+        plain.zeroize();
+        write_result?;
         total = total.checked_add(len as u64).ok_or(ContainerError::InvalidRecord)?;
         expected = expected.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
     }
@@ -359,7 +365,10 @@ pub fn decrypt_to<R: Read, W: Write>(
 /// use decrypt_to with a protected temporary file and publish it only on success.
 pub fn decrypt_all<R: Read>(input: R, key: DataKey) -> Result<Vec<u8>, ContainerError> {
     let mut output = Vec::new();
-    decrypt_to(input, &mut output, key)?;
+    if let Err(error) = decrypt_to(input, &mut output, key) {
+        output.zeroize();
+        return Err(error);
+    }
     Ok(output)
 }
 
