@@ -272,6 +272,7 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
     let mut header = [0; HEADER_LEN];
     input.read_exact(&mut header)?;
     let descriptor = parse_header(&header)?;
+    output.write_all(&header)?;
     let cipher = key.cipher();
     let mut expected = 0_u32;
     let mut report = RecoveryReport {
@@ -320,14 +321,18 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
         if kind == FINAL {
             let mut trailing = [0; 1];
             if input.read(&mut trailing)? != 0 { return Err(ContainerError::TrailingData); }
+            output.write_all(&record)?;
+            output.write_all(&encrypted)?;
             report.complete = true;
             output.flush()?;
             return Ok(report);
         }
         if plaintext.len() != length { return Err(ContainerError::InvalidRecord); }
-        let write_result = output.write_all(&plaintext);
         plaintext.zeroize();
-        write_result?;
+        // Preserve the authenticated encrypted record; recovery must never
+        // materialize a plaintext audio file.
+        output.write_all(&record)?;
+        output.write_all(&encrypted)?;
         report.plaintext_bytes = report.plaintext_bytes
             .checked_add(length as u64).ok_or(ContainerError::InvalidRecord)?;
         report.authenticated_audio_records = report.authenticated_audio_records
@@ -770,12 +775,21 @@ mod tests {
     fn recovery_returns_authenticated_prefix_as_incomplete_without_final_record() {
         let complete = encrypted(b"recoverable audio!");
         let truncated = &complete[..complete.len() - (RECORD_LEN + TAG_LEN)];
-        let mut recovered = Vec::new();
-        let report = recover_authenticated_prefix(Cursor::new(truncated), &mut recovered, key()).unwrap();
+        let mut recovered_container = Vec::new();
+        let report = recover_authenticated_prefix(Cursor::new(truncated), &mut recovered_container, key()).unwrap();
         assert!(!report.complete);
         assert_eq!(report.plaintext_bytes, b"recoverable audio!".len() as u64);
         assert_eq!(report.descriptor.format, format());
-        assert_eq!(recovered, b"recoverable audio!");
+        assert!(!recovered_container.windows(b"recoverable audio!".len())
+            .any(|window| window == b"recoverable audio!"));
+
+        let mut verified_copy = Vec::new();
+        let second_report = recover_authenticated_prefix(
+            Cursor::new(&recovered_container), &mut verified_copy, key(),
+        ).unwrap();
+        assert!(!second_report.complete);
+        assert_eq!(second_report.plaintext_bytes, report.plaintext_bytes);
+        assert_eq!(verified_copy, recovered_container);
     }
 
     #[test]
