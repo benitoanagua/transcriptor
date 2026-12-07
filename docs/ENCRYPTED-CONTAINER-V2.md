@@ -2,7 +2,7 @@
 
 ## Estado
 
-El crate `transcriptor-storage` introduce el primer formato de contenedor autenticado. La implementación inicial está en desarrollo y todavía no habilita grabación: falta integrar DPAPI CurrentUser, escritura atómica de sesión, recuperación, ACL NTFS, coordinación de ambas pistas y validación en Windows real.
+El crate `transcriptor-storage` implementa el formato de contenedor autenticado, protección de claves DPAPI CurrentUser en Windows, sobres versionados, publicación atómica por pista, coordinación de dos pistas y recuperación de prefijos cifrados autenticados. Esta capa todavía no habilita grabación: faltan ACL NTFS restrictivas, operaciones seguras frente a reparse points y carreras de rutas, durabilidad del directorio ante cortes de energía, integración con `CaptureCoordinator`/biblioteca/UI y validación en hardware Windows real.
 
 ## Formato binario
 
