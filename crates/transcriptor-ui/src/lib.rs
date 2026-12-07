@@ -52,6 +52,7 @@ impl Page {
 
 pub struct TranscriptorApp {
     active_page: Page,
+    audio_inventory: transcriptor_audio::AudioInventory,
 }
 
 impl TranscriptorApp {
@@ -59,6 +60,7 @@ impl TranscriptorApp {
         apply_theme(&cc.egui_ctx);
         Self {
             active_page: Page::Studio,
+            audio_inventory: transcriptor_audio::AudioInventory::discover(),
         }
     }
 
@@ -182,6 +184,8 @@ impl TranscriptorApp {
     }
 
     fn studio(&self, ui: &mut egui::Ui) {
+        let input_status = device_summary(&self.audio_inventory.inputs, self.audio_inventory.input_error.as_deref(), "No se detectaron entradas de audio");
+        let output_status = device_summary(&self.audio_inventory.outputs, self.audio_inventory.output_error.as_deref(), "No se detectaron salidas de audio; loopback aún no está implementado");
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new("Nueva grabación").size(16.0).strong().color(TEXT));
@@ -192,8 +196,8 @@ impl TranscriptorApp {
         ui.add_space(14.0);
 
         ui.columns(2, |columns| {
-            device_card(&mut columns[0], "◉", "Micrófono", "Entrada de voz", "Dispositivo por configurar");
-            device_card(&mut columns[1], "▣", "Audio del sistema", "Loopback de Windows", "Dispositivo por configurar");
+            device_card(&mut columns[0], "◉", "Micrófono", "Dispositivos de entrada", &input_status);
+            device_card(&mut columns[1], "▣", "Audio del sistema", "Salida detectada · loopback pendiente", &output_status);
         });
 
         ui.add_space(14.0);
@@ -270,6 +274,23 @@ impl eframe::App for TranscriptorApp {
                         }
                     });
             });
+    }
+}
+
+fn device_summary(devices: &[transcriptor_audio::AudioDevice], error: Option<&str>, empty: &str) -> String {
+    if let Some(error) = error {
+        return format!("No se pudo consultar: {error}");
+    }
+    match devices.first() {
+        Some(device) => {
+            let default = if device.is_default { " (predeterminado)" } else { "" };
+            if devices.len() > 1 {
+                format!("{}{} · y {} más", device.name, default, devices.len() - 1)
+            } else {
+                format!("{}{}", device.name, default)
+            }
+        }
+        None => empty.to_owned(),
     }
 }
 
