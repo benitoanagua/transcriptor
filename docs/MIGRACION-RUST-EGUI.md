@@ -178,7 +178,7 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 - [ ] Implementar escritura cifrada independiente, niveles y reproducción.
 - [ ] Validar en hardware Windows real, incluidas desconexiones, errores y cierre.
 
-**Estado:** inventario, captura de micrófono CPAL, loopback WASAPI, métricas de backpressure, exposición de errores y coordinador dual están implementados en la rama de trabajo. El coordinador dual ya está integrado en `main`. CPAL y WASAPI conservan timestamps QPC en unidades de 100 ns compatibles en Windows; el mapeador de reloj calibrado está en revisión. CI valida compilación y pruebas automatizadas, no funcionamiento con hardware físico. Siguen pendientes la conexión de timestamps con el dominio de sesión, validación de hardware, pausa/reanudación coordinada, consumidores de audio, persistencia cifrada e integración UI. La captura todavía no habilita el botón de grabación.
+**Estado:** inventario, captura de micrófono CPAL, loopback WASAPI, métricas de backpressure, exposición de errores y coordinador dual están implementados en la rama de trabajo. El coordinador dual ya está integrado en `main`. CPAL y WASAPI conservan timestamps QPC en unidades de 100 ns compatibles en Windows; SharedQpcTimeline conecta esos timestamps con una línea temporal común en el coordinador. CI valida compilación y pruebas automatizadas, no funcionamiento con hardware físico. Siguen pendientes la validación de offset/drift en hardware, pausa/reanudación coordinada, consumidores de audio, persistencia cifrada e integración UI. La captura todavía no habilita el botón de grabación.
 
 ### Fase 5 — Whisper y release
 - Ejecución local, progreso y cancelación.
