@@ -16,12 +16,14 @@ use super::DataKey;
 pub enum DpapiError {
     Windows(io::Error),
     InvalidKeyLength(usize),
+    InvalidEnvelope,
 }
 impl std::fmt::Display for DpapiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Windows(error) => write!(f, "Windows DPAPI operation failed: {error}"),
             Self::InvalidKeyLength(length) => write!(f, "DPAPI key has invalid length: {length}"),
+            Self::InvalidEnvelope => write!(f, "invalid protected-key envelope"),
         }
     }
 }
@@ -69,14 +71,14 @@ impl DataKey {
     pub fn protect_key_envelope(&self) -> Result<Vec<u8>, DpapiError> {
         let protected = self.protect_dpapi_current_user()?;
         let envelope = super::ProtectedKeyEnvelope::new(protected)
-            .map_err(|_| DpapiError::InvalidKeyLength(0))?;
+            .map_err(|_| DpapiError::InvalidEnvelope)?;
         Ok(envelope.encode())
     }
 
     /// Opens a versioned key envelope and recovers its CurrentUser-protected key.
     pub fn unprotect_key_envelope(bytes: &[u8]) -> Result<Self, DpapiError> {
         let envelope = super::ProtectedKeyEnvelope::decode(bytes)
-            .map_err(|_| DpapiError::InvalidKeyLength(bytes.len()))?;
+            .map_err(|_| DpapiError::InvalidEnvelope)?;
         Self::unprotect_dpapi_current_user(envelope.protected_key())
     }
 
