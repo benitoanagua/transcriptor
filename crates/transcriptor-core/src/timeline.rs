@@ -227,7 +227,7 @@ mod tests {
         let mut mapper = TrackClockMapper::new(HNS_PER_SECOND).unwrap();
         mapper
             .observe(ClockAnchor {
-                source_ticks: 100,
+                source_ticks: 20_000,
                 session_time: duration_ms(1),
             })
             .unwrap();
