@@ -261,9 +261,6 @@ fn read_record_header<R: Read>(
     Ok(true)
 }
 
-/// Streams authenticated plaintext blocks to a caller-owned temporary sink.
-/// The sink must not be published unless this function returns Ok: a later
-/// truncated or unauthenticated record invalidates the whole track.
 /// Atomic encrypted track writer. It creates a private temporary file in the
 /// destination directory and publishes the final name only after the authenticated
 /// final record and file flush have succeeded.
@@ -316,6 +313,9 @@ impl AtomicTrackWriter {
     }
 }
 
+/// Streams authenticated plaintext blocks to a caller-owned temporary sink.
+/// The sink must not be published unless this function returns Ok: a later
+/// truncated or unauthenticated record invalidates the whole track.
 pub fn decrypt_to<R: Read, W: Write>(
     mut input: R,
     mut output: W,
@@ -343,7 +343,7 @@ pub fn decrypt_to<R: Read, W: Write>(
         input.read_exact(&mut encrypted)?;
         let associated = aad(&header, &rec);
         let nonce_value = nonce(&header, seq);
-        let plain = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
+        let mut plain = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
             .map_err(|_| ContainerError::Authentication)?;
         if kind == FINAL {
             let mut extra = [0; 1];
