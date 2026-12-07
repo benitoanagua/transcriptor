@@ -143,14 +143,15 @@ impl CaptureCoordinator {
     /// Stops both devices before marking a healthy session complete.
     /// If a previous health check marked it incomplete, that result is kept.
     pub fn stop(&mut self) -> Result<SessionSnapshot, CaptureCoordinatorError> {
+        // Check pending callback/worker errors before releasing the adapters.
+        let current = self.poll_health()?;
+
         #[cfg(target_os = "windows")]
         {
             self.microphone.take();
             self.system_audio.take();
         }
 
-        // Check pending callback/worker errors before treating the session as healthy.
-        let current = self.poll_health()?;
         if current.state == SessionState::Recording || current.state == SessionState::Paused {
             self.controller.stop(self.started_at.elapsed())?;
         }
