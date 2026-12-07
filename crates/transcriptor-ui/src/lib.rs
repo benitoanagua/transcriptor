@@ -132,7 +132,7 @@ impl eframe::App for TranscriptorApp {
         self.navigation(ui);
         self.header(ui);
 
-        egui::CentralPanel::default().show_inside(ui, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 match self.active_page {
                     Page::Studio => self.studio(ui),
