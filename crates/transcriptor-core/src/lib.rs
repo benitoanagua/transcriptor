@@ -1,11 +1,11 @@
-pub mod capture;
-
 //! Core session lifecycle and shared monotonic timeline primitives.
 //!
 //! The application orchestrator supplies elapsed monotonic time (for example,
 //! `Instant::now() - session_origin`). Wall-clock timestamps must never be
 //! passed here. Both capture adapters must be mapped onto this same timeline
 //! before their chunks are persisted.
+
+pub mod capture;
 
 use std::time::Duration;
 
