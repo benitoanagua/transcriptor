@@ -149,7 +149,8 @@ impl CaptureCoordinator {
             self.system_audio.take();
         }
 
-        let current = self.snapshot()?;
+        // Check pending callback/worker errors before treating the session as healthy.
+        let current = self.poll_health()?;
         if current.state == SessionState::Recording || current.state == SessionState::Paused {
             self.controller.stop(self.started_at.elapsed())?;
         }
