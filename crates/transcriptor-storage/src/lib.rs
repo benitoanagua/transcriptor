@@ -123,10 +123,10 @@ pub struct AudioChunkMetadata {
 
 pub struct DataKey([u8; 32]);
 impl DataKey {
-    pub fn generate() -> Self {
+    pub fn generate() -> Result<Self, io::Error> {
         let mut key = [0; 32];
-        rand::rngs::OsRng.fill_bytes(&mut key);
-        Self(key)
+        rand::rngs::OsRng.try_fill_bytes(&mut key).map_err(io::Error::other)?;
+        Ok(Self(key))
     }
     pub fn from_bytes(key: [u8; 32]) -> Self { Self(key) }
     fn cipher(&self) -> Aes256Gcm {
@@ -183,7 +183,7 @@ impl<W: Write> EncryptedTrackWriter<W> {
         let mut header = [0; HEADER_LEN];
         header[..8].copy_from_slice(MAGIC);
         header[8] = 2;
-        rand::rngs::OsRng.fill_bytes(&mut header[9..17]);
+        rand::rngs::OsRng.try_fill_bytes(&mut header[9..17]).map_err(io::Error::other)?;
         header[17..33].copy_from_slice(&identity.session_id);
         header[33] = identity.kind as u8;
         header[34..38].copy_from_slice(&format.sample_rate.to_le_bytes());
