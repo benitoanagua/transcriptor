@@ -1,6 +1,6 @@
 # Migración de Transcriptor a Rust + egui
 
-**Estado:** implementación inicial en curso; shell nativo y primera capa de audio implementados en la rama `migration/rust-egui-reset`.  
+**Estado:** migración activa; shell nativo, dominio de sesiones y adaptadores iniciales CPAL/WASAPI implementados. La coordinación dual está en el PR #73.  
 **Objetivo de plataforma:** Windows 11 x64.  
 **Interfaz objetivo:** egui con eframe.  
 **Principio rector:** aplicación de escritorio nativa, local-first y sin WebView.
@@ -144,12 +144,12 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 - [x] Implementar start/pause/resume/stop y fallo de cualquiera de las dos pistas.
 - [x] Medir duración activa con una línea temporal monotónica compartida; el tiempo pausado no cuenta.
 - [x] Añadir pruebas deterministas de transiciones, pausas, fallos y regresión del reloj.
-- [ ] Integrar el orquestador con CPAL y WASAPI y detener ambas capturas ante cualquier fallo.
+- [x] Añadir coordinador de captura dual para iniciar CPAL y WASAPI como una unidad y detener ambas pistas ante un fallo (PR #73; pendiente de CI y merge).
 - [ ] Definir y probar la conversión de los relojes/timestamps de ambos adaptadores a la línea temporal común.
 - [ ] Lectura segura de sesiones, búsqueda, detalle, visor SRT/TXT y exportación.
 - [ ] Leases y cancelación.
 
-**Estado:** el núcleo de dominio está implementado y probado de forma unitaria. Todavía no controla los adaptadores reales ni resuelve la correlación de relojes CPAL/WASAPI; no habilita la grabación.
+**Estado:** el núcleo de dominio está implementado y probado de forma unitaria. El coordinador de captura dual ya conecta el ciclo de vida con los adaptadores en el PR #73; todavía no resuelve la correlación de relojes CPAL/WASAPI ni habilita la grabación.
 
 **Aceptación:** fixtures y pruebas de integración; no se altera ningún archivo fuente.
 
@@ -167,14 +167,15 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 - [x] Drenar paquetes a un canal acotado sin bloquear el hilo de captura; conservar timestamp WASAPI y convertir PCM float32/int16/int32 a f32.
 - [x] Confirmar compilación Clippy/check/test en CI Windows para esta implementación; el run `47768843277` terminó verde en Windows.
 - [x] Contabilizar paquetes descartados por backpressure y envíos a canales desconectados; exponer snapshots de métricas en ambos adaptadores.
-- [x] Exponer errores de ejecución de CPAL y WASAPI para que el futuro orquestador pueda reaccionar.
+- [x] Exponer errores de ejecución de CPAL y WASAPI para que el coordinador pueda reaccionar.
+- [x] Añadir coordinador que inicia ambas pistas, mantiene colas separadas y detiene ambas cuando falla una (PR #73).
 - [ ] Validar captura real, continuidad, formato y parada en hardware Windows.
 - [ ] Integrar el ciclo de vida de dominio con start/stop y drenaje de audio fuera del hilo de renderizado.
 - [ ] Implementar la correlación temporal de los relojes de captura y sincronización entre pistas.
 - [ ] Implementar escritura cifrada independiente, niveles y reproducción.
 - [ ] Validar en hardware Windows real, incluidas desconexiones, errores y cierre.
 
-**Estado:** enumeración, captura de micrófono CPAL, loopback WASAPI, métricas de backpressure y exposición de errores están implementados. El commit `b22d53b` pasó Clippy, `cargo check` y tests en Windows (run `47772923331`). El núcleo de sesión se añadió después y su CI está en ejecución; por tanto, ese resultado verde todavía no valida el HEAD actual. CI valida compilación y pruebas automatizadas, no funcionamiento con hardware físico. Siguen pendientes la validación de hardware, correlación de relojes CPAL/WASAPI, integración del orquestador, persistencia cifrada e integración UI. La captura todavía no habilita el botón de grabación.
+**Estado:** inventario, captura de micrófono CPAL, loopback WASAPI, métricas de backpressure, exposición de errores y coordinador dual están implementados en la rama de trabajo. El coordinador se encuentra en el PR #73; no se considera integrado en `main` hasta superar CI y fusionarse. CI valida compilación y pruebas automatizadas, no funcionamiento con hardware físico. Siguen pendientes la validación de hardware, correlación de relojes CPAL/WASAPI, pausa/reanudación coordinada, consumidores de audio, persistencia cifrada e integración UI. La captura todavía no habilita el botón de grabación.
 
 ### Fase 5 — Whisper y release
 - Ejecución local, progreso y cancelación.
