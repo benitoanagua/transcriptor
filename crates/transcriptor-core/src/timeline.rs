@@ -146,6 +146,108 @@ impl TrackClockMapper {
     }
 }
 
+
+/// Errors while establishing the common Windows QPC timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharedTimelineError {
+    MissingTimestamp,
+    TimestampWentBackwards,
+    TimestampBeforeOrigin,
+    TimestampOverflow,
+    NotCalibrated,
+}
+
+impl std::fmt::Display for SharedTimelineError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = match self {
+            Self::MissingTimestamp => "La pista no entregó timestamp de captura",
+            Self::TimestampWentBackwards => "El timestamp QPC de una pista retrocedió",
+            Self::TimestampBeforeOrigin => "El timestamp precede al origen común de captura",
+            Self::TimestampOverflow => "El timestamp QPC excede el rango admitido",
+            Self::NotCalibrated => "La línea temporal espera el primer bloque de ambas pistas",
+        };
+        formatter.write_str(message)
+    }
+}
+
+impl std::error::Error for SharedTimelineError {}
+
+/// Establishes one session timeline from CPAL and WASAPI timestamps that share
+/// the Windows QPC clock (100 ns units).
+///
+/// The origin is the earlier of the first observed microphone and system-audio
+/// timestamps. Until both tracks have supplied their first timestamp, map
+/// returns NotCalibrated; callers should retain the initial chunks and map them
+/// once the origin is available. Per-track monotonicity is checked independently.
+#[derive(Debug, Clone, Default)]
+pub struct SharedQpcTimeline {
+    first_microphone: Option<u64>,
+    first_system_audio: Option<u64>,
+    last_microphone: Option<u64>,
+    last_system_audio: Option<u64>,
+    origin: Option<u64>,
+}
+
+impl SharedQpcTimeline {
+    /// Records a timestamp from one track and establishes the common origin
+    /// once both tracks have supplied their first timestamp.
+    pub fn observe(
+        &mut self,
+        track: crate::CaptureTrack,
+        timestamp_100ns: u64,
+    ) -> Result<(), SharedTimelineError> {
+        let (first, last) = match track {
+            crate::CaptureTrack::Microphone => {
+                (&mut self.first_microphone, &mut self.last_microphone)
+            }
+            crate::CaptureTrack::SystemAudio => {
+                (&mut self.first_system_audio, &mut self.last_system_audio)
+            }
+        };
+
+        if let Some(previous) = *last {
+            if timestamp_100ns <= previous {
+                return Err(SharedTimelineError::TimestampWentBackwards);
+            }
+        } else {
+            *first = Some(timestamp_100ns);
+        }
+        *last = Some(timestamp_100ns);
+
+        if self.origin.is_none()
+            && let (Some(microphone), Some(system_audio)) =
+                (self.first_microphone, self.first_system_audio)
+        {
+            self.origin = Some(microphone.min(system_audio));
+        }
+
+        Ok(())
+    }
+
+    /// Converts an absolute QPC timestamp to elapsed time from the common
+    /// first-capture origin. Both tracks must have been observed first.
+    pub fn map(&self, timestamp_100ns: u64) -> Result<Duration, SharedTimelineError> {
+        let origin = self.origin.ok_or(SharedTimelineError::NotCalibrated)?;
+        let ticks = timestamp_100ns
+            .checked_sub(origin)
+            .ok_or(SharedTimelineError::TimestampBeforeOrigin)?;
+        let nanoseconds = u128::from(ticks)
+            .checked_mul(100)
+            .ok_or(SharedTimelineError::TimestampOverflow)?;
+        let seconds = nanoseconds / 1_000_000_000;
+        let subsecond = (nanoseconds % 1_000_000_000) as u32;
+        let seconds =
+            u64::try_from(seconds).map_err(|_| SharedTimelineError::TimestampOverflow)?;
+        Ok(Duration::new(seconds, subsecond))
+    }
+
+    /// Returns the shared QPC origin after both tracks have been observed.
+    #[must_use]
+    pub fn origin_100ns(&self) -> Option<u64> {
+        self.origin
+    }
+}
+
 fn duration_from_nanos(nanoseconds: u128) -> Result<Duration, ClockMapError> {
     let seconds = nanoseconds / 1_000_000_000;
     let subsecond = (nanoseconds % 1_000_000_000) as u32;
@@ -241,6 +343,53 @@ mod tests {
         assert_eq!(
             mapper.map(0),
             Err(ClockMapError::TimestampBeforeSessionOrigin)
+        );
+    }
+
+    #[test]
+    fn shared_qpc_timeline_waits_for_both_tracks_and_maps_to_earliest_origin() {
+        let mut timeline = SharedQpcTimeline::default();
+        timeline
+            .observe(crate::CaptureTrack::Microphone, 20_000_000)
+            .unwrap();
+        assert_eq!(timeline.map(21_000_000), Err(SharedTimelineError::NotCalibrated));
+
+        timeline
+            .observe(crate::CaptureTrack::SystemAudio, 19_000_000)
+            .unwrap();
+        assert_eq!(timeline.origin_100ns(), Some(19_000_000));
+        assert_eq!(timeline.map(20_000_000).unwrap(), Duration::from_millis(100));
+        assert_eq!(timeline.map(29_000_000).unwrap(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn shared_qpc_timeline_rejects_per_track_timestamp_regression() {
+        let mut timeline = SharedQpcTimeline::default();
+        timeline
+            .observe(crate::CaptureTrack::Microphone, 100)
+            .unwrap();
+        assert_eq!(
+            timeline.observe(crate::CaptureTrack::Microphone, 100),
+            Err(SharedTimelineError::TimestampWentBackwards)
+        );
+        assert_eq!(
+            timeline.observe(crate::CaptureTrack::Microphone, 99),
+            Err(SharedTimelineError::TimestampWentBackwards)
+        );
+    }
+
+    #[test]
+    fn shared_qpc_timeline_rejects_values_before_origin() {
+        let mut timeline = SharedQpcTimeline::default();
+        timeline
+            .observe(crate::CaptureTrack::Microphone, 200)
+            .unwrap();
+        timeline
+            .observe(crate::CaptureTrack::SystemAudio, 100)
+            .unwrap();
+        assert_eq!(
+            timeline.map(99),
+            Err(SharedTimelineError::TimestampBeforeOrigin)
         );
     }
 
