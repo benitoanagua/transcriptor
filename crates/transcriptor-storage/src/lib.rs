@@ -664,6 +664,16 @@ mod tests {
     }
 
     #[test]
+    fn dual_track_writer_keeps_marker_if_a_track_has_no_chunks() {
+        let dir = tempfile::tempdir().unwrap();
+        let writer = DualTrackWriter::create(
+            dir.path(), [0x31; 16], key(), format(), DataKey::from_bytes([8; 32]), format(),
+        ).unwrap();
+        assert!(matches!(writer.finish(), Err(ContainerError::InvalidRecord)));
+        assert!(dir.path().join(".recording-incomplete").exists());
+    }
+
+    #[test]
     fn dropping_dual_track_writer_keeps_session_incomplete_marker() {
         let dir = tempfile::tempdir().unwrap();
         let writer = DualTrackWriter::create(
