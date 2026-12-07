@@ -170,6 +170,7 @@ pub struct EncryptedTrackWriter<W: Write> {
     sequence: u32,
     audio_records: u32,
     last_timestamp_100ns: Option<u64>,
+    failed: bool,
 }
 impl<W: Write> EncryptedTrackWriter<W> {
     pub fn new(
@@ -190,23 +191,29 @@ impl<W: Write> EncryptedTrackWriter<W> {
         header[40] = format.sample_format as u8;
         output.write_all(&header)?;
         Ok(Self {
-            output, key, header, sequence: 0, audio_records: 0, last_timestamp_100ns: None,
+            output, key, header, sequence: 0, audio_records: 0, last_timestamp_100ns: None, failed: false,
         })
     }
 
     /// Writes one timestamped PCM chunk. The caller should size capture chunks
     /// so each fits in one authenticated record (at most 64 KiB).
     pub fn write_chunk(&mut self, timestamp_100ns: u64, bytes: &[u8]) -> Result<(), ContainerError> {
-        if bytes.is_empty() || bytes.len() > BLOCK_SIZE
-            || bytes.len() % self.audio_format().frame_bytes() != 0
-            || self.last_timestamp_100ns.is_some_and(|last| timestamp_100ns < last)
-        {
-            return Err(ContainerError::InvalidRecord);
-        }
-        self.write_record(DATA, timestamp_100ns, bytes)?;
-        self.audio_records = self.audio_records.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
-        self.last_timestamp_100ns = Some(timestamp_100ns);
-        Ok(())
+        if self.failed { return Err(ContainerError::InvalidRecord); }
+        let result = (|| {
+            if bytes.is_empty() || bytes.len() > BLOCK_SIZE
+                || bytes.len() % self.audio_format().frame_bytes() != 0
+                || self.last_timestamp_100ns.is_some_and(|last| timestamp_100ns < last)
+            {
+                return Err(ContainerError::InvalidRecord);
+            }
+            self.write_record(DATA, timestamp_100ns, bytes)?;
+            self.audio_records = self.audio_records.checked_add(1)
+                .ok_or(ContainerError::SequenceExhausted)?;
+            self.last_timestamp_100ns = Some(timestamp_100ns);
+            Ok(())
+        })();
+        if result.is_err() { self.failed = true; }
+        result
     }
 
     fn has_audio_records(&self) -> bool { self.audio_records > 0 }
@@ -244,6 +251,7 @@ impl<W: Write> EncryptedTrackWriter<W> {
     }
 
     pub fn finish(mut self) -> Result<W, ContainerError> {
+        if self.failed { return Err(ContainerError::InvalidRecord); }
         self.write_record(FINAL, 0, &[])?;
         self.output.flush()?;
         Ok(self.output)
@@ -761,6 +769,14 @@ mod tests {
         assert_eq!(chunks[1].0.timestamp_100ns, 20_000);
         assert_eq!(chunks[0].1, b"abcd");
         assert_eq!(chunks[1].1, b"efgh");
+    }
+
+    #[test]
+    fn failed_chunk_write_prevents_container_finalization() {
+        let mut writer = EncryptedTrackWriter::new(Vec::new(), key(), identity(), format()).unwrap();
+        writer.write_chunk(20_000, b"abcd").unwrap();
+        assert!(matches!(writer.write_chunk(10_000, b"efgh"), Err(ContainerError::InvalidRecord)));
+        assert!(matches!(writer.finish(), Err(ContainerError::InvalidRecord)));
     }
 
     #[test]
