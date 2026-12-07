@@ -362,6 +362,7 @@ impl AtomicTrackWriter {
         final_path: impl AsRef<std::path::Path>,
         key: DataKey,
         identity: TrackIdentity,
+        format: AudioFormat,
     ) -> Result<Self, ContainerError> {
         use std::fs;
         let final_path = final_path.as_ref().to_path_buf();
@@ -384,12 +385,12 @@ impl AtomicTrackWriter {
             .prefix(".transcriptor-")
             .suffix(".partial")
             .tempfile_in(parent)?;
-        let writer = EncryptedTrackWriter::new(temporary, key, identity)?;
+        let writer = EncryptedTrackWriter::new(temporary, key, identity, format)?;
         Ok(Self { writer: Some(writer), final_path })
     }
 
-    pub fn write_audio(&mut self, bytes: &[u8]) -> Result<(), ContainerError> {
-        self.writer.as_mut().ok_or(ContainerError::InvalidRecord)?.write_audio(bytes)
+    pub fn write_chunk(&mut self, timestamp_100ns: u64, bytes: &[u8]) -> Result<(), ContainerError> {
+        self.writer.as_mut().ok_or(ContainerError::InvalidRecord)?.write_chunk(timestamp_100ns, bytes)
     }
 
     /// Flushes and atomically publishes without replacing an existing destination.
@@ -415,7 +416,9 @@ impl DualTrackWriter {
         directory: impl AsRef<std::path::Path>,
         session_id: [u8; 16],
         microphone_key: DataKey,
+        microphone_format: AudioFormat,
         system_audio_key: DataKey,
+        system_audio_format: AudioFormat,
     ) -> Result<Self, ContainerError> {
         use std::fs::{self, OpenOptions};
         let directory = directory.as_ref();
@@ -435,11 +438,13 @@ impl DualTrackWriter {
             directory.join("yo.trn"),
             microphone_key,
             TrackIdentity::new(session_id, TrackKind::Microphone),
+            microphone_format,
         )?;
         let system_audio = AtomicTrackWriter::create(
             directory.join("cliente.trn"),
             system_audio_key,
             TrackIdentity::new(session_id, TrackKind::SystemAudio),
+            system_audio_format,
         )?;
         // Ensure the directory itself is still present before returning the coordinator.
         if !fs::metadata(directory)?.is_dir() {
@@ -453,18 +458,18 @@ impl DualTrackWriter {
         })
     }
 
-    pub fn write_microphone(&mut self, bytes: &[u8]) -> Result<(), ContainerError> {
+    pub fn write_microphone(&mut self, timestamp_100ns: u64, bytes: &[u8]) -> Result<(), ContainerError> {
         let result = self.microphone.as_mut()
             .ok_or(ContainerError::InvalidRecord)?
-            .write_audio(bytes);
+            .write_chunk(timestamp_100ns, bytes);
         if result.is_err() { self.failed = true; }
         result
     }
 
-    pub fn write_system_audio(&mut self, bytes: &[u8]) -> Result<(), ContainerError> {
+    pub fn write_system_audio(&mut self, timestamp_100ns: u64, bytes: &[u8]) -> Result<(), ContainerError> {
         let result = self.system_audio.as_mut()
             .ok_or(ContainerError::InvalidRecord)?
-            .write_audio(bytes);
+            .write_chunk(timestamp_100ns, bytes);
         if result.is_err() { self.failed = true; }
         result
     }
