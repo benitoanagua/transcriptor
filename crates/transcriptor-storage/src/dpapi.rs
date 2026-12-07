@@ -66,6 +66,55 @@ impl Drop for LocalBlob {
     }
 }
 
+impl super::DualTrackWriter {
+    /// Creates a dual-track session and persists both per-file keys protected
+    /// with DPAPI CurrentUser before the caller can append audio.
+    pub fn create_protected(
+        directory: impl AsRef<std::path::Path>,
+        session_id: [u8; 16],
+        microphone_key: DataKey,
+        microphone_format: super::AudioFormat,
+        system_audio_key: DataKey,
+        system_audio_format: super::AudioFormat,
+    ) -> Result<Self, super::ContainerError> {
+        let microphone_envelope = microphone_key.protect_key_envelope()
+            .map_err(io::Error::other)?;
+        let system_audio_envelope = system_audio_key.protect_key_envelope()
+            .map_err(io::Error::other)?;
+
+        // The session marker is created before any key metadata. If either
+        // envelope write fails, dropping this writer leaves the session incomplete.
+        let writer = Self::create(
+            &directory,
+            session_id,
+            microphone_key,
+            microphone_format,
+            system_audio_key,
+            system_audio_format,
+        )?;
+        write_atomic_envelope(&directory.as_ref().join("yo.key"), &microphone_envelope)?;
+        write_atomic_envelope(&directory.as_ref().join("cliente.key"), &system_audio_envelope)?;
+        Ok(writer)
+    }
+}
+
+fn write_atomic_envelope(
+    path: &std::path::Path,
+    bytes: &[u8],
+) -> Result<(), super::ContainerError> {
+    use std::io::Write;
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".transcriptor-key-")
+        .suffix(".partial")
+        .tempfile_in(parent)?;
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist_noclobber(path)
+        .map_err(|error| super::ContainerError::Io(error.error))?;
+    Ok(())
+}
+
 impl DataKey {
     /// Creates the versioned persisted envelope for this key.
     pub fn protect_key_envelope(&self) -> Result<Vec<u8>, DpapiError> {
@@ -160,6 +209,38 @@ mod tests {
         let envelope = key.protect_key_envelope().unwrap();
         let recovered = DataKey::unprotect_key_envelope(&envelope).unwrap();
         assert_eq!(recovered.0, [0xA5; 32]);
+    }
+
+    #[test]
+    fn protected_dual_track_session_persists_recoverable_dpapi_keys() {
+        let directory = tempfile::tempdir().unwrap();
+        let session_id = [0x62; 16];
+        let microphone_key = DataKey::generate();
+        let system_key = DataKey::generate();
+        let mut writer = DataKey::protect_key_envelope(&microphone_key).unwrap();
+        let mut system_envelope = DataKey::protect_key_envelope(&system_key).unwrap();
+        let mut session = super::super::DualTrackWriter::create_protected(
+            directory.path(),
+            session_id,
+            microphone_key,
+            super::super::AudioFormat::new(48_000, 1, super::super::SampleFormat::I16),
+            system_key,
+            super::super::AudioFormat::new(48_000, 1, super::super::SampleFormat::I16),
+        ).unwrap();
+        session.write_microphone(100, b"mic!").unwrap();
+        session.write_system_audio(100, b"sys!").unwrap();
+        session.finish().unwrap();
+
+        let microphone_blob = std::fs::read(directory.path().join("yo.key")).unwrap();
+        let system_blob = std::fs::read(directory.path().join("cliente.key")).unwrap();
+        let recovered_microphone = DataKey::unprotect_key_envelope(&microphone_blob).unwrap();
+        let recovered_system = DataKey::unprotect_key_envelope(&system_blob).unwrap();
+        let microphone_audio = std::fs::read(directory.path().join("yo.trn")).unwrap();
+        let system_audio = std::fs::read(directory.path().join("cliente.trn")).unwrap();
+        assert_eq!(super::super::decrypt_all(std::io::Cursor::new(microphone_audio), recovered_microphone).unwrap(), b"mic!");
+        assert_eq!(super::super::decrypt_all(std::io::Cursor::new(system_audio), recovered_system).unwrap(), b"sys!");
+        writer.zeroize();
+        system_envelope.zeroize();
     }
 
     #[test]
