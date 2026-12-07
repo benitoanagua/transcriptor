@@ -46,13 +46,13 @@ El AAD de cada registro concatena la cabecera completa del archivo y la cabecera
 
 ## Claves y protección de plataforma
 
-El contenedor no guarda la clave de datos en claro. El llamador debe protegerla antes de persistir metadatos. En Windows, el requisito de producto es DPAPI con alcance CurrentUser. La integración DPAPI y el formato del sobre de clave están pendientes; no se debe guardar audio de producción hasta completarlos.
+El contenedor no guarda la clave de datos en claro. En Windows, `DataKey::protect_dpapi_current_user` y `DataKey::unprotect_dpapi_current_user` usan DPAPI con alcance CurrentUser y `CRYPTPROTECT_UI_FORBIDDEN`; no se activa `CRYPTPROTECT_LOCAL_MACHINE`. El sobre versionado `TRNKEY02` almacena longitud y blob protegido, nunca la clave en claro. La protección DPAPI está implementada, pero aún requiere validar en CI Windows y probar escenarios de perfil/permisos reales.
 
 La clave de cada archivo debe generarse con CSPRNG, mantenerse separada por pista y borrarse de memoria al terminar su ciclo de vida. No registrar claves, plaintext ni transcripciones.
 
 ## Recuperación
 
-El lector estricto actual rechaza archivos sin marcador final. La recuperación futura deberá escanear registros completos y autenticados, conservar únicamente el prefijo verificable como sesión incompleta y nunca convertir automáticamente ese prefijo en una sesión completa. Un tag inválido en un registro intermedio es corrupción, no un final normal.
+El lector estricto actual rechaza archivos sin marcador final. La recuperación futura deberá escanear registros completos y autenticados, conservar únicamente el prefijo verificable como sesión incompleta y nunca convertir automáticamente ese prefijo en una sesión completa. El descifrado incremental escribe a un destino temporal; ese destino no debe publicarse ni utilizarse si la función devuelve error. Un tag inválido en un registro intermedio es corrupción, no un final normal.
 
 ## Estado de integración
 
@@ -61,7 +61,9 @@ El lector estricto actual rechaza archivos sin marcador final. La recuperación 
 - [x] AAD que cubre cabecera y metadatos de registro.
 - [x] Marcador final autenticado para detectar truncamiento.
 - [x] Pruebas de round-trip, clave incorrecta, alteración, truncamiento y datos posteriores al final.
-- [ ] DPAPI CurrentUser y sobre persistente de clave.
+- [x] DPAPI CurrentUser sin alcance LocalMachine ni UI interactiva.
+- [x] Sobre de clave versionado `TRNKEY02`, con validación estricta de longitud.
+- [ ] Política de entropía opcional ligada al identificador de sesión/pista.
 - [ ] Writers independientes para `yo.trn` y `cliente.trn`.
 - [ ] Escritura atómica y política de flush/fsync.
 - [ ] Recuperación de prefijos autenticados como sesiones incompletas.
