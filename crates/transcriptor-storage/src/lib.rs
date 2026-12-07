@@ -1,0 +1,192 @@
+//! Authenticated block-oriented audio container, format v2.
+//! The caller must protect each per-file data key with DPAPI CurrentUser on Windows.
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
+use rand::RngCore;
+use std::io::{self, Read, Write};
+use zeroize::Zeroize;
+
+const MAGIC: &[u8; 8] = b"TRNCRYP2";
+const HEADER_LEN: usize = 17;
+const RECORD_LEN: usize = 9;
+const TAG_LEN: usize = 16;
+const DATA: u8 = 1;
+const FINAL: u8 = 2;
+pub const BLOCK_SIZE: usize = 64 * 1024;
+
+pub struct DataKey([u8; 32]);
+impl DataKey {
+    pub fn generate() -> Self {
+        let mut key = [0; 32];
+        rand::rngs::OsRng.fill_bytes(&mut key);
+        Self(key)
+    }
+    pub fn from_bytes(key: [u8; 32]) -> Self { Self(key) }
+    fn cipher(&self) -> Aes256Gcm {
+        Aes256Gcm::new_from_slice(&self.0).expect("fixed AES-256 key length")
+    }
+}
+impl Drop for DataKey {
+    fn drop(&mut self) { self.0.zeroize(); }
+}
+
+#[derive(Debug)]
+pub enum ContainerError {
+    Io(io::Error), InvalidHeader, InvalidRecord, InvalidSequence,
+    Authentication, Truncated, TrailingData, SequenceExhausted,
+}
+impl std::fmt::Display for ContainerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "container I/O error: {e}"),
+            Self::InvalidHeader => write!(f, "invalid encrypted track header"),
+            Self::InvalidRecord => write!(f, "invalid encrypted track record"),
+            Self::InvalidSequence => write!(f, "encrypted track sequence mismatch"),
+            Self::Authentication => write!(f, "encrypted track authentication failed"),
+            Self::Truncated => write!(f, "encrypted track is truncated or lacks final marker"),
+            Self::TrailingData => write!(f, "data follows authenticated final marker"),
+            Self::SequenceExhausted => write!(f, "encrypted track sequence exhausted"),
+        }
+    }
+}
+impl std::error::Error for ContainerError {}
+impl From<io::Error> for ContainerError {
+    fn from(e: io::Error) -> Self {
+        if e.kind() == io::ErrorKind::UnexpectedEof { Self::Truncated } else { Self::Io(e) }
+    }
+}
+
+pub struct EncryptedTrackWriter<W: Write> {
+    output: W, key: DataKey, header: [u8; HEADER_LEN], sequence: u32,
+}
+impl<W: Write> EncryptedTrackWriter<W> {
+    pub fn new(mut output: W, key: DataKey) -> Result<Self, ContainerError> {
+        let mut header = [0; HEADER_LEN];
+        header[..8].copy_from_slice(MAGIC);
+        header[8] = 2;
+        rand::rngs::OsRng.fill_bytes(&mut header[9..]);
+        output.write_all(&header)?;
+        Ok(Self { output, key, header, sequence: 0 })
+    }
+    pub fn write_audio(&mut self, mut bytes: &[u8]) -> Result<(), ContainerError> {
+        while !bytes.is_empty() {
+            let n = bytes.len().min(BLOCK_SIZE);
+            self.write_record(DATA, &bytes[..n])?;
+            bytes = &bytes[n..];
+        }
+        Ok(())
+    }
+    fn write_record(&mut self, kind: u8, plain: &[u8]) -> Result<(), ContainerError> {
+        let seq = self.sequence;
+        if seq == u32::MAX { return Err(ContainerError::SequenceExhausted); }
+        let len = u32::try_from(plain.len()).map_err(|_| ContainerError::InvalidRecord)?;
+        let mut rec = [0; RECORD_LEN];
+        rec[0] = kind;
+        rec[1..5].copy_from_slice(&seq.to_le_bytes());
+        rec[5..9].copy_from_slice(&len.to_le_bytes());
+        let aad = aad(&self.header, &rec);
+        let nonce = nonce(&self.header, seq);
+        let encrypted = self.key.cipher().encrypt(&nonce, Payload { msg: plain, aad: &aad })
+            .map_err(|_| ContainerError::Authentication)?;
+        self.output.write_all(&rec)?;
+        self.output.write_all(&encrypted)?;
+        self.sequence += 1;
+        Ok(())
+    }
+    pub fn finish(mut self) -> Result<W, ContainerError> {
+        self.write_record(FINAL, &[])?;
+        self.output.flush()?;
+        Ok(self.output)
+    }
+}
+
+pub fn decrypt_all<R: Read>(mut input: R, key: DataKey) -> Result<Vec<u8>, ContainerError> {
+    let mut header = [0; HEADER_LEN];
+    input.read_exact(&mut header)?;
+    if &header[..8] != MAGIC || header[8] != 2 { return Err(ContainerError::InvalidHeader); }
+    let cipher = key.cipher();
+    let mut expected = 0_u32;
+    let mut output = Vec::new();
+    loop {
+        let mut rec = [0; RECORD_LEN];
+        input.read_exact(&mut rec)?;
+        let kind = rec[0];
+        let seq = u32::from_le_bytes(rec[1..5].try_into().expect("fixed slice"));
+        let len = u32::from_le_bytes(rec[5..9].try_into().expect("fixed slice")) as usize;
+        if seq != expected { return Err(ContainerError::InvalidSequence); }
+        if len > BLOCK_SIZE || (kind == FINAL && len != 0) || (kind != DATA && kind != FINAL) {
+            return Err(ContainerError::InvalidRecord);
+        }
+        let mut encrypted = vec![0; len + TAG_LEN];
+        input.read_exact(&mut encrypted)?;
+        let aad = aad(&header, &rec);
+        let nonce = nonce(&header, seq);
+        let plain = cipher.decrypt(&nonce, Payload { msg: &encrypted, aad: &aad })
+            .map_err(|_| ContainerError::Authentication)?;
+        if kind == FINAL {
+            let mut extra = [0; 1];
+            return match input.read(&mut extra)? {
+                0 => Ok(output),
+                _ => Err(ContainerError::TrailingData),
+            };
+        }
+        if plain.len() != len { return Err(ContainerError::InvalidRecord); }
+        output.extend_from_slice(&plain);
+        expected = expected.checked_add(1).ok_or(ContainerError::SequenceExhausted)?;
+    }
+}
+fn nonce(header: &[u8; HEADER_LEN], seq: u32) -> Nonce {
+    let mut n = [0; 12];
+    n[..8].copy_from_slice(&header[9..17]);
+    n[8..].copy_from_slice(&seq.to_be_bytes());
+    *Nonce::from_slice(&n)
+}
+fn aad(header: &[u8; HEADER_LEN], rec: &[u8; RECORD_LEN]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(HEADER_LEN + RECORD_LEN);
+    v.extend_from_slice(header);
+    v.extend_from_slice(rec);
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+    fn key() -> DataKey { DataKey::from_bytes([7; 32]) }
+    fn encrypted(bytes: &[u8]) -> Vec<u8> {
+        let mut w = EncryptedTrackWriter::new(Vec::new(), key()).unwrap();
+        w.write_audio(bytes).unwrap();
+        w.finish().unwrap()
+    }
+    #[test]
+    fn round_trip_empty_and_multi_block() {
+        for bytes in [Vec::new(), vec![0x5a; BLOCK_SIZE * 2 + 19]] {
+            assert_eq!(decrypt_all(Cursor::new(encrypted(&bytes)), key()).unwrap(), bytes);
+        }
+    }
+    #[test]
+    fn rejects_modified_ciphertext() {
+        let mut bytes = encrypted(b"private audio");
+        bytes[HEADER_LEN + RECORD_LEN] ^= 0x40;
+        assert!(matches!(decrypt_all(Cursor::new(bytes), key()), Err(ContainerError::Authentication)));
+    }
+    #[test]
+    fn rejects_truncation_without_final_marker() {
+        let mut bytes = encrypted(b"audio");
+        bytes.truncate(bytes.len() - 10);
+        assert!(matches!(decrypt_all(Cursor::new(bytes), key()), Err(ContainerError::Truncated)));
+    }
+    #[test]
+    fn rejects_trailing_data() {
+        let mut bytes = encrypted(b"audio");
+        bytes.push(0);
+        assert!(matches!(decrypt_all(Cursor::new(bytes), key()), Err(ContainerError::TrailingData)));
+    }
+    #[test]
+    fn rejects_wrong_key() {
+        assert!(matches!(
+            decrypt_all(Cursor::new(encrypted(b"audio")), DataKey::from_bytes([8; 32])),
+            Err(ContainerError::Authentication)
+        ));
+    }
+}
