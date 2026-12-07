@@ -42,7 +42,8 @@ pub struct AudioChunk {
     pub samples: Vec<f32>,
     pub sample_rate: u32,
     pub channels: u16,
-    /// WASAPI device/QPC timestamp in 100 ns units when available.
+    /// Shared QPC timestamp in 100 ns units on Windows/WASAPI, when available.
+    /// CPAL's WASAPI input timestamp and loopback GetBuffer timestamp use this clock.
     pub timestamp_100ns: Option<u64>,
 }
 
@@ -179,12 +180,12 @@ impl AudioInputCapture {
                 let metrics = metrics.clone();
                 device.build_input_stream(
                     &config,
-                    move |data: &[f32], _| {
+                    move |data: &[f32], info| {
                         metrics.record_send(sender.try_send(AudioChunk {
                             samples: data.to_vec(),
                             sample_rate,
                             channels,
-                            timestamp_100ns: None,
+                            timestamp_100ns: cpal_capture_timestamp_100ns(info),
                         }));
                     },
                     error_callback,
@@ -196,13 +197,13 @@ impl AudioInputCapture {
                 let metrics = metrics.clone();
                 device.build_input_stream(
                     &config,
-                    move |data: &[i16], _| {
+                    move |data: &[i16], info| {
                         let samples = data.iter().map(|sample| *sample as f32 / 32768.0).collect();
                         metrics.record_send(sender.try_send(AudioChunk {
                             samples,
                             sample_rate,
                             channels,
-                            timestamp_100ns: None,
+                            timestamp_100ns: cpal_capture_timestamp_100ns(info),
                         }));
                     },
                     error_callback,
@@ -213,7 +214,7 @@ impl AudioInputCapture {
                 let metrics = metrics.clone();
                 device.build_input_stream(
                     &config,
-                    move |data: &[u16], _| {
+                    move |data: &[u16], info| {
                         let samples = data
                             .iter()
                             .map(|sample| (*sample as f32 - 32768.0) / 32768.0)
@@ -222,7 +223,7 @@ impl AudioInputCapture {
                             samples,
                             sample_rate,
                             channels,
-                            timestamp_100ns: None,
+                            timestamp_100ns: cpal_capture_timestamp_100ns(info),
                         }));
                     },
                     error_callback,
@@ -246,6 +247,20 @@ impl AudioInputCapture {
             runtime_error,
         })
     }
+}
+
+/// Converts CPAL's capture timestamp to QPC 100 ns units.
+///
+/// On Windows CPAL's WASAPI backend builds StreamInstant from the QPC position
+/// returned by GetBuffer. WASAPI loopback's buffer timestamp is expressed in
+/// the same units, so both tracks can be compared without inventing a per-track
+/// zero point. Returns None on hosts whose StreamInstant cannot be represented
+/// as a non-negative timestamp.
+fn cpal_capture_timestamp_100ns(info: &cpal::InputCallbackInfo) -> Option<u64> {
+    let capture = info.timestamp().capture;
+    let qpc_origin = cpal::StreamInstant::new(0, 0);
+    let elapsed = capture.duration_since(&qpc_origin)?;
+    u64::try_from(elapsed.as_nanos() / 100).ok()
 }
 
 fn collect_devices<I>(
@@ -592,6 +607,26 @@ impl AudioLoopbackCapture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpal_capture_timestamp_uses_qpc_100ns_units() {
+        let info = cpal::InputCallbackInfo::new(cpal::InputStreamTimestamp {
+            callback: cpal::StreamInstant::new(12, 500),
+            capture: cpal::StreamInstant::new(10, 250_000_000),
+        });
+
+        assert_eq!(cpal_capture_timestamp_100ns(&info), Some(102_500_000));
+    }
+
+    #[test]
+    fn cpal_capture_timestamp_rejects_negative_qpc_values() {
+        let info = cpal::InputCallbackInfo::new(cpal::InputStreamTimestamp {
+            callback: cpal::StreamInstant::new(1, 0),
+            capture: cpal::StreamInstant::new(-1, 0),
+        });
+
+        assert_eq!(cpal_capture_timestamp_100ns(&info), None);
+    }
 
     #[test]
     fn inventory_defaults_to_empty_without_discovery() {

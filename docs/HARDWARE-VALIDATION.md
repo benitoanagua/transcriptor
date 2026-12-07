@@ -27,6 +27,9 @@ Cuando el coordinador esté integrado en la aplicación:
 
 ## Sincronización
 
+- En Windows, confirmar que CPAL entrega timestamps de captura QPC y que WASAPI loopback entrega `buffer_info.timestamp` en unidades de 100 ns.
+- Verificar que ambas pistas conservan el mismo dominio QPC; no restar timestamps de relojes con épocas distintas.
+- Comprobar que los timestamps no son nulos, retroceden ni presentan saltos inexplicables; registrar paquetes sin timestamp.
 - Comparar los timestamps CPAL y WASAPI con una fuente de referencia común.
 - Medir offset inicial, deriva y discontinuidades durante sesiones largas.
 - Repetir con distintas frecuencias de muestreo y dispositivos.

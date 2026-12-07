@@ -2,7 +2,7 @@
 
 ## Estado
 
-Arquitectura objetivo de la migración. La implementación está incompleta: el coordinador de captura dual se desarrolla en el PR #73. No existe todavía persistencia cifrada integrada ni sincronización temporal validada.
+Arquitectura objetivo de la migración. La coordinación dual está integrada en main. Los adaptadores CPAL/WASAPI conservan timestamps QPC en unidades de 100 ns y el coordinador ofrece una línea temporal compartida; todavía no existe persistencia cifrada integrada ni validación temporal en hardware.
 
 ## Workspace
 
@@ -40,7 +40,7 @@ Los objetos COM/WASAPI deben permanecer en el hilo dedicado que los crea y destr
 
 ## Coordinación dual
 
-El coordinador introducido en el PR #73 sigue estas reglas:
+El coordinador integrado mediante el PR #73 sigue estas reglas:
 1. Crea colas independientes para micrófono y audio del sistema.
 2. Inicia CPAL; si WASAPI no inicia, libera CPAL y no devuelve una sesión activa.
 3. Mantiene separados los receptores para no inferir identidad de pista por orden de llegada.
@@ -48,7 +48,7 @@ El coordinador introducido en el PR #73 sigue estas reglas:
 5. Si una pista falla, marca la sesión como incompleta y detiene ambas capturas.
 6. Detiene los adaptadores antes de marcar una sesión sana como completa.
 
-El coordinador todavía no escribe los bloques a almacenamiento, no implementa pausa/reanudación de los dispositivos ni alinea los relojes de ambos adaptadores.
+El coordinador todavía no escribe los bloques a almacenamiento ni implementa pausa/reanudación de los dispositivos. En Windows, CPAL y WASAPI loopback entregan timestamps en el mismo dominio QPC/100 ns. SharedQpcTimeline establece el origen común cuando observa el primer bloque de ambas pistas y permite mapear los timestamps a tiempo transcurrido. TrackClockMapper queda disponible para fuentes que sí requieran calibración de relojes independientes. La sincronización real y el drift deben validarse con hardware.
 
 ## Flujo objetivo
 
@@ -66,7 +66,7 @@ egui
 
 ## Límites de seguridad
 
-- No habilitar la acción de grabación hasta integrar consumidores, persistencia cifrada, sincronización y cierre recuperable.
+- No habilitar la acción de grabación hasta integrar consumidores, persistencia cifrada, sincronización validada y cierre recuperable.
 - No almacenar audio de sesiones en claro.
 - No bloquear callbacks ni el hilo de UI.
 - Un fallo de una pista invalida la sesión completa.
