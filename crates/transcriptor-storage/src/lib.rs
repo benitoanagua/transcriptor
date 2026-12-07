@@ -163,7 +163,7 @@ impl From<io::Error> for ContainerError {
     }
 }
 
-pub struct EncryptedTrackWriter<W: Write> {
+struct EncryptedTrackWriter<W: Write> {
     output: W,
     key: DataKey,
     header: [u8; HEADER_LEN],
@@ -173,7 +173,7 @@ pub struct EncryptedTrackWriter<W: Write> {
     failed: bool,
 }
 impl<W: Write> EncryptedTrackWriter<W> {
-    pub fn new(
+    fn new(
         mut output: W,
         key: DataKey,
         identity: TrackIdentity,
@@ -370,12 +370,12 @@ fn read_record_header<R: Read>(
 /// Atomic encrypted track writer. It creates a private temporary file in the
 /// destination directory and publishes the final name only after the authenticated
 /// final record and file flush have succeeded.
-pub struct AtomicTrackWriter {
+struct AtomicTrackWriter {
     writer: Option<EncryptedTrackWriter<tempfile::NamedTempFile>>,
     final_path: std::path::PathBuf,
 }
 impl AtomicTrackWriter {
-    pub fn create(
+    fn create(
         final_path: impl AsRef<std::path::Path>,
         key: DataKey,
         identity: TrackIdentity,
@@ -432,7 +432,7 @@ pub struct DualTrackWriter {
     failed: bool,
 }
 impl DualTrackWriter {
-    pub fn create(
+    fn create(
         directory: impl AsRef<std::path::Path>,
         session_id: [u8; 16],
         microphone_key: DataKey,
