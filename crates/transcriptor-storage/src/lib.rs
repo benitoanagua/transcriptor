@@ -818,13 +818,28 @@ mod tests {
     }
 
     #[test]
-    fn rejects_modified_session_track_or_audio_format_metadata() {
-        for (offset, mask) in [(5, 1), (17, 1), (33, 3), (34, 1)] {
+    fn rejects_modified_nonce_session_track_or_audio_format_metadata() {
+        // Offset 5 is part of the magic and must be rejected as an invalid
+        // header before authentication. Offset 9 is the nonce prefix and is
+        // authenticated indirectly because changing it changes every record nonce.
+        for (offset, mask) in [(9, 1), (17, 1), (33, 3), (34, 1)] {
             let mut bytes = encrypted(b"audio!");
             bytes[offset] ^= mask;
             assert!(matches!(
                 decrypt_all(Cursor::new(bytes), key()),
                 Err(ContainerError::Authentication)
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_modified_magic_and_version_as_invalid_header() {
+        for offset in [0, 8] {
+            let mut bytes = encrypted(b"audio!");
+            bytes[offset] ^= 1;
+            assert!(matches!(
+                decrypt_all(Cursor::new(bytes), key()),
+                Err(ContainerError::InvalidHeader)
             ));
         }
     }
