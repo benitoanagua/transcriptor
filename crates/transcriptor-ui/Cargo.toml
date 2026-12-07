@@ -1,0 +1,11 @@
+[package]
+name = "transcriptor-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+egui.workspace = true
+transcriptor-audio = { path = "../transcriptor-audio" }
+eframe.workspace = true

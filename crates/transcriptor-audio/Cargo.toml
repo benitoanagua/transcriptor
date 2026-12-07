@@ -1,0 +1,12 @@
+[package]
+name = "transcriptor-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+cpal.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wasapi = "0.28.0"

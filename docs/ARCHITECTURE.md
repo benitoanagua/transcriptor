@@ -1,3 +1,5 @@
+> **Nota histórica:** este documento describe la implementación anterior en C#/.NET 10 y Avalonia 12. Se conserva como referencia para comprender contratos, comportamiento y decisiones previas; no representa la arquitectura objetivo. La arquitectura nueva está definida en [MIGRACION-RUST-EGUI.md](MIGRACION-RUST-EGUI.md).
+
 # Arquitectura
 
 ## Visión general

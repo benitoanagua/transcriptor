@@ -1,0 +1,15 @@
+[package]
+name = "transcriptor-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "transcriptor"
+path = "src/main.rs"
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+transcriptor-ui = { path = "../transcriptor-ui" }
