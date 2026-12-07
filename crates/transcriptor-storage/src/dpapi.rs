@@ -215,8 +215,8 @@ mod tests {
     fn protected_dual_track_session_persists_recoverable_dpapi_keys() {
         let directory = tempfile::tempdir().unwrap();
         let session_id = [0x62; 16];
-        let microphone_key = DataKey::generate();
-        let system_key = DataKey::generate();
+        let microphone_key = DataKey::generate().unwrap();
+        let system_key = DataKey::generate().unwrap();
         let mut session = super::super::DualTrackWriter::create_protected(
             directory.path(),
             session_id,
