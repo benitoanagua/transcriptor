@@ -6,7 +6,9 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{CaptureTrack, SessionController, SessionError, SessionSnapshot, SessionState};
+use crate::{SessionController, SessionError, SessionSnapshot, SessionState};
+#[cfg(target_os = "windows")]
+use crate::CaptureTrack;
 
 #[derive(Debug)]
 pub enum CaptureCoordinatorError {
@@ -155,6 +157,7 @@ impl CaptureCoordinator {
         self.snapshot()
     }
 
+    #[cfg(target_os = "windows")]
     fn fail_track(
         &mut self,
         track: CaptureTrack,
@@ -228,9 +231,9 @@ impl CaptureCoordinator {
 mod tests {
     use super::*;
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn coordinator_reports_unsupported_platform_outside_windows() {
-        #[cfg(not(target_os = "windows"))]
         assert!(matches!(
             CaptureCoordinator::start(),
             Err(CaptureCoordinatorError::UnsupportedPlatform)
