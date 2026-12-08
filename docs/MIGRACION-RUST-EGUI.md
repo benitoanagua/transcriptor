@@ -50,7 +50,7 @@ No asumir que cpal resuelve por sí solo la captura loopback de WASAPI. La captu
     Cargo.toml
     crates/
       transcriptor-app/       # composición y ciclo de vida
-      transcriptor-ui/        # egui: shell, vistas, componentes y tema
+      transcriptor-ui/        # egui: shell y vistas con widgets estándar
       transcriptor-core/      # dominio y casos de uso
       transcriptor-audio/     # contratos de captura y reproducción
       transcriptor-windows/   # WASAPI, loopback, DPAPI y ACL NTFS
@@ -92,10 +92,10 @@ La nueva aplicación debe reconocer las carpetas y nombres de sesión actuales, 
 
 ## 7. UX objetivo
 
-La nueva UI debe ser compacta y centrada en el trabajo:
+La nueva UI debe usar egui vanilla y centrarse en el trabajo. No se deben definir temas propios, paletas, colores, tipografías, tamaños de texto, bordes, radios, sombras, estilos de botones ni espaciados globales. Usar los widgets, layouts, contenedores y estilos predeterminados de egui. Solo se permiten los elementos estructurales necesarios para organizar las vistas y los controles funcionales.
 
 - Navegación persistente: Estudio, Biblioteca, Transcripciones, Ajustes y Registro.
-- Estudio: estado de captura, micrófono, audio del sistema, niveles, temporizador y transporte.
+- Estudio: estado de captura, selección y actualización de dispositivos de micrófono, audio del sistema, niveles, temporizador y transporte.
 - Biblioteca: lista filtrable de sesiones y panel de detalle.
 - Transcripciones: visor sincronizado con marcas de tiempo, búsqueda y exportación.
 - Ajustes: dispositivos, rutas, Whisper, seguridad y retención.
@@ -130,7 +130,7 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 ### Fase 1 — Shell nativo
 - [x] Crear workspace Cargo mínimo.
 - [x] Arrancar ventana eframe/egui.
-- [x] Implementar navegación, tema, layout adaptable y estados vacíos.
+- [x] Implementar navegación y vistas con widgets y valores predeterminados de egui.
 - [x] Añadir CI con Clippy, cargo check y cargo test.
 - [x] Confirmar CI verde en GitHub Actions para la rama de migración.
 - [ ] Medir tamaño del binario y RAM inicial en un equipo Windows.
@@ -163,6 +163,8 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 
 ### Fase 4 — Audio
 - [x] Crear crate `transcriptor-audio` y enumerar dispositivos de entrada/salida mediante CPAL.
+- [x] Permitir seleccionar el micrófono en la UI egui y actualizar el inventario de dispositivos.
+- [x] Exponer `CaptureCoordinator::start_with_microphone` para iniciar con el dispositivo elegido o con el predeterminado.
 - [x] Implementar API de captura de micrófono con stream CPAL, conversión a muestras `f32` y canal acotado no bloqueante.
 - [x] Implementar primera versión del adaptador loopback con `wasapi` en un hilo dedicado, endpoint de salida y modo compartido.
 - [x] Drenar paquetes a un canal acotado sin bloquear el hilo de captura; conservar timestamp WASAPI y convertir PCM float32/int16/int32 a f32.
@@ -171,6 +173,7 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 - [x] Exponer errores de ejecución de CPAL y WASAPI para que el coordinador pueda reaccionar.
 - [x] Añadir coordinador que inicia ambas pistas, mantiene colas separadas y detiene ambas cuando falla una (PR #73).
 - [ ] Validar captura real, continuidad, formato y parada en hardware Windows.
+- [ ] Conectar la selección de micrófono de la UI con el comando de inicio y el coordinador, junto con persistencia cifrada, antes de habilitar la grabación.
 - [ ] Integrar el ciclo de vida de dominio con start/stop y drenaje de audio fuera del hilo de renderizado.
 - [x] Implementar el primitivo de calibración/transformación de reloj por pista en el núcleo.
 - [x] Obtener timestamps de captura CPAL en QPC/100 ns y conservar los timestamps WASAPI en las mismas unidades en Windows.

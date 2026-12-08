@@ -67,19 +67,31 @@ impl CaptureCoordinator {
     /// Starts both tracks. If either adapter fails to start, the other is
     /// immediately dropped and no recording session is returned.
     pub fn start() -> Result<Self, CaptureCoordinatorError> {
+        Self::start_with_microphone(None)
+    }
+
+    /// Starts both tracks using the requested microphone. None selects the
+    /// system default input. System audio continues to use the default render
+    /// endpoint because WASAPI loopback is bound to that endpoint in this adapter.
+    pub fn start_with_microphone(
+        microphone_name: Option<&str>,
+    ) -> Result<Self, CaptureCoordinatorError> {
         #[cfg(target_os = "windows")]
         {
-            Self::start_windows()
+            Self::start_windows(microphone_name)
         }
 
         #[cfg(not(target_os = "windows"))]
         {
+            let _ = microphone_name;
             Err(CaptureCoordinatorError::UnsupportedPlatform)
         }
     }
 
     #[cfg(target_os = "windows")]
-    fn start_windows() -> Result<Self, CaptureCoordinatorError> {
+    fn start_windows(
+        microphone_name: Option<&str>,
+    ) -> Result<Self, CaptureCoordinatorError> {
         use std::sync::mpsc;
 
         const QUEUE_CAPACITY: usize = 128;
@@ -88,8 +100,10 @@ impl CaptureCoordinator {
         let (microphone_tx, microphone_rx) = mpsc::sync_channel(QUEUE_CAPACITY);
         let (system_audio_tx, system_audio_rx) = mpsc::sync_channel(QUEUE_CAPACITY);
 
-        let microphone =
-            transcriptor_audio::AudioInputCapture::start_default(microphone_tx)?;
+        let microphone = match microphone_name {
+            Some(name) => transcriptor_audio::AudioInputCapture::start_named(name, microphone_tx)?,
+            None => transcriptor_audio::AudioInputCapture::start_default(microphone_tx)?,
+        };
         // If WASAPI startup fails, Rust drops the microphone stream here.
         let system_audio =
             transcriptor_audio::AudioLoopbackCapture::start_default(system_audio_tx)?;
@@ -304,6 +318,10 @@ mod tests {
     fn coordinator_reports_unsupported_platform_outside_windows() {
         assert!(matches!(
             CaptureCoordinator::start(),
+            Err(CaptureCoordinatorError::UnsupportedPlatform)
+        ));
+        assert!(matches!(
+            CaptureCoordinator::start_with_microphone(Some("USB microphone")),
             Err(CaptureCoordinatorError::UnsupportedPlatform)
         ));
     }
