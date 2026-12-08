@@ -48,12 +48,7 @@ pub struct TranscriptorApp {
 impl TranscriptorApp {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
         let audio_inventory = transcriptor_audio::AudioInventory::discover();
-        let selected_input = audio_inventory
-            .inputs
-            .iter()
-            .find(|device| device.is_default)
-            .or_else(|| audio_inventory.inputs.first())
-            .map(|device| device.name.clone());
+        let selected_input = preferred_input(&audio_inventory);
 
         Self {
             active_page: Page::Studio,
@@ -65,19 +60,10 @@ impl TranscriptorApp {
     fn refresh_audio_inventory(&mut self) {
         self.audio_inventory = transcriptor_audio::AudioInventory::discover();
 
-        let selected_still_exists = self.selected_input.as_ref().is_some_and(|selected| {
-            self.audio_inventory.inputs.iter().any(|device| &device.name == selected)
-        });
-
-        if !selected_still_exists {
-            self.selected_input = self
-                .audio_inventory
-                .inputs
-                .iter()
-                .find(|device| device.is_default)
-                .or_else(|| self.audio_inventory.inputs.first())
-                .map(|device| device.name.clone());
-        }
+        self.selected_input = reconcile_selected_input(
+            self.selected_input.as_deref(),
+            &self.audio_inventory,
+        );
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -218,5 +204,84 @@ fn device_summary(
             }
         }
         None => empty.to_owned(),
+    }
+}
+
+
+fn preferred_input(inventory: &transcriptor_audio::AudioInventory) -> Option<String> {
+    inventory
+        .inputs
+        .iter()
+        .find(|device| device.is_default)
+        .or_else(|| inventory.inputs.first())
+        .map(|device| device.name.clone())
+}
+
+fn reconcile_selected_input(
+    previous: Option<&str>,
+    inventory: &transcriptor_audio::AudioInventory,
+) -> Option<String> {
+    if let Some(previous) = previous
+        && inventory.inputs.iter().any(|device| device.name == previous)
+    {
+        return Some(previous.to_owned());
+    }
+
+    preferred_input(inventory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{preferred_input, reconcile_selected_input};
+    use transcriptor_audio::{AudioDevice, AudioInventory};
+
+    fn inventory(inputs: &[(&str, bool)]) -> AudioInventory {
+        AudioInventory {
+            inputs: inputs
+                .iter()
+                .map(|(name, is_default)| AudioDevice {
+                    name: (*name).to_owned(),
+                    is_default: *is_default,
+                })
+                .collect(),
+            outputs: Vec::new(),
+            input_error: None,
+            output_error: None,
+        }
+    }
+
+    #[test]
+    fn preferred_input_uses_default_device() {
+        let inventory = inventory(&[("USB microphone", false), ("Headset", true)]);
+        assert_eq!(preferred_input(&inventory).as_deref(), Some("Headset"));
+    }
+
+    #[test]
+    fn preferred_input_falls_back_to_first_available_device() {
+        let inventory = inventory(&[("USB microphone", false), ("Headset", false)]);
+        assert_eq!(preferred_input(&inventory).as_deref(), Some("USB microphone"));
+    }
+
+    #[test]
+    fn preferred_input_is_none_when_inventory_is_empty() {
+        assert_eq!(preferred_input(&inventory(&[])), None);
+    }
+
+    #[test]
+    fn refresh_preserves_selected_device_when_it_still_exists() {
+        let inventory = inventory(&[("USB microphone", false), ("Headset", true)]);
+        assert_eq!(
+            reconcile_selected_input(Some("USB microphone"), &inventory).as_deref(),
+            Some("USB microphone")
+        );
+    }
+
+    #[test]
+    fn refresh_falls_back_to_default_when_selected_device_disappears() {
+        let inventory = inventory(&[("USB microphone", false), ("Headset", true)]);
+        assert_eq!(
+            reconcile_selected_input(Some("Disconnected microphone"), &inventory).as_deref(),
+            Some("Headset")
+        );
     }
 }
