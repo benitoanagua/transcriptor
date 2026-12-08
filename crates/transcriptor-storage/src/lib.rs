@@ -569,7 +569,6 @@ where
             return Ok(report);
         }
         let callback_result = on_chunk(AudioChunkMetadata { sequence, timestamp_100ns: timestamp }, plaintext.as_slice());
-        plaintext.zeroize();
         callback_result?;
         report.plaintext_bytes = report.plaintext_bytes
             .checked_add(length as u64).ok_or(ContainerError::InvalidRecord)?;
