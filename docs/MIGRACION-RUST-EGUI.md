@@ -163,6 +163,8 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 
 ### Fase 4 — Audio
 - [x] Crear crate `transcriptor-audio` y enumerar dispositivos de entrada/salida mediante CPAL.
+- [x] Permitir seleccionar el micrófono en la UI egui y actualizar el inventario de dispositivos.
+- [x] Exponer `CaptureCoordinator::start_with_microphone` para iniciar con el dispositivo elegido o con el predeterminado.
 - [x] Implementar API de captura de micrófono con stream CPAL, conversión a muestras `f32` y canal acotado no bloqueante.
 - [x] Implementar primera versión del adaptador loopback con `wasapi` en un hilo dedicado, endpoint de salida y modo compartido.
 - [x] Drenar paquetes a un canal acotado sin bloquear el hilo de captura; conservar timestamp WASAPI y convertir PCM float32/int16/int32 a f32.
@@ -171,6 +173,7 @@ Comparar en el mismo equipo, resolución, dispositivos, configuración y duraci�
 - [x] Exponer errores de ejecución de CPAL y WASAPI para que el coordinador pueda reaccionar.
 - [x] Añadir coordinador que inicia ambas pistas, mantiene colas separadas y detiene ambas cuando falla una (PR #73).
 - [ ] Validar captura real, continuidad, formato y parada en hardware Windows.
+- [ ] Conectar la selección de micrófono de la UI con el comando de inicio y el coordinador, junto con persistencia cifrada, antes de habilitar la grabación.
 - [ ] Integrar el ciclo de vida de dominio con start/stop y drenaje de audio fuera del hilo de renderizado.
 - [x] Implementar el primitivo de calibración/transformación de reloj por pista en el núcleo.
 - [x] Obtener timestamps de captura CPAL en QPC/100 ns y conservar los timestamps WASAPI en las mismas unidades en Windows.
