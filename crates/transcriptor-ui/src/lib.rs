@@ -42,13 +42,41 @@ impl Page {
 pub struct TranscriptorApp {
     active_page: Page,
     audio_inventory: transcriptor_audio::AudioInventory,
+    selected_input: Option<String>,
 }
 
 impl TranscriptorApp {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+        let audio_inventory = transcriptor_audio::AudioInventory::discover();
+        let selected_input = audio_inventory
+            .inputs
+            .iter()
+            .find(|device| device.is_default)
+            .or_else(|| audio_inventory.inputs.first())
+            .map(|device| device.name.clone());
+
         Self {
             active_page: Page::Studio,
-            audio_inventory: transcriptor_audio::AudioInventory::discover(),
+            audio_inventory,
+            selected_input,
+        }
+    }
+
+    fn refresh_audio_inventory(&mut self) {
+        self.audio_inventory = transcriptor_audio::AudioInventory::discover();
+
+        let selected_still_exists = self.selected_input.as_ref().is_some_and(|selected| {
+            self.audio_inventory.inputs.iter().any(|device| &device.name == selected)
+        });
+
+        if !selected_still_exists {
+            self.selected_input = self
+                .audio_inventory
+                .inputs
+                .iter()
+                .find(|device| device.is_default)
+                .or_else(|| self.audio_inventory.inputs.first())
+                .map(|device| device.name.clone());
         }
     }
 
@@ -75,7 +103,11 @@ impl TranscriptorApp {
         });
     }
 
-    fn studio(&self, ui: &mut egui::Ui) {
+    fn studio(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Actualizar dispositivos").clicked() {
+            self.refresh_audio_inventory();
+        }
+
         let input_status = device_summary(
             &self.audio_inventory.inputs,
             self.audio_inventory.input_error.as_deref(),
@@ -91,13 +123,32 @@ impl TranscriptorApp {
         ui.columns(2, |columns| {
             columns[0].group(|ui| {
                 ui.heading("Micrófono");
-                ui.label("Dispositivos de entrada");
+                ui.label("Dispositivo de entrada");
+
+                let selected_label = self.selected_input.as_deref().unwrap_or("Sin dispositivo");
+                egui::ComboBox::from_label("Entrada")
+                    .selected_text(selected_label)
+                    .show_ui(ui, |ui| {
+                        for device in &self.audio_inventory.inputs {
+                            let label = if device.is_default {
+                                format!("{} (predeterminado)", device.name)
+                            } else {
+                                device.name.clone()
+                            };
+                            ui.selectable_value(
+                                &mut self.selected_input,
+                                Some(device.name.clone()),
+                                label,
+                            );
+                        }
+                    });
+
                 ui.label(input_status);
             });
 
             columns[1].group(|ui| {
                 ui.heading("Audio del sistema");
-                ui.label("Salida detectada; loopback WASAPI disponible en Windows");
+                ui.label("Loopback WASAPI · salida predeterminada");
                 ui.label(output_status);
             });
         });
