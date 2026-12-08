@@ -4,7 +4,7 @@ use aes_gcm::aead::{consts::U12, Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use rand::RngCore;
 use std::io::{self, Read, Write};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const MAGIC: &[u8; 8] = b"TRNCRYP2";
 const HEADER_LEN: usize = 41;
@@ -324,8 +324,10 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
         }
         let associated = aad(&header, &record);
         let nonce_value = nonce(&header, sequence);
-        let mut plaintext = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
-            .map_err(|_| ContainerError::Authentication)?;
+        let plaintext = Zeroizing::new(
+            cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
+                .map_err(|_| ContainerError::Authentication)?,
+        );
         if kind == FINAL {
             let mut trailing = [0; 1];
             if input.read(&mut trailing)? != 0 { return Err(ContainerError::TrailingData); }
@@ -336,7 +338,6 @@ pub fn recover_authenticated_prefix<R: Read, W: Write>(
             return Ok(report);
         }
         if plaintext.len() != length { return Err(ContainerError::InvalidRecord); }
-        plaintext.zeroize();
         // Preserve the authenticated encrypted record; recovery must never
         // materialize a plaintext audio file.
         output.write_all(&record)?;
@@ -558,14 +559,16 @@ where
         input.read_exact(&mut encrypted)?;
         let associated = aad(&header, &record);
         let nonce_value = nonce(&header, sequence);
-        let mut plaintext = cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
-            .map_err(|_| ContainerError::Authentication)?;
+        let plaintext = Zeroizing::new(
+            cipher.decrypt(&nonce_value, Payload { msg: &encrypted, aad: &associated })
+                .map_err(|_| ContainerError::Authentication)?,
+        );
         if kind == FINAL {
             let mut trailing = [0; 1];
             if input.read(&mut trailing)? != 0 { return Err(ContainerError::TrailingData); }
             return Ok(report);
         }
-        let callback_result = on_chunk(AudioChunkMetadata { sequence, timestamp_100ns: timestamp }, &plaintext);
+        let callback_result = on_chunk(AudioChunkMetadata { sequence, timestamp_100ns: timestamp }, plaintext.as_slice());
         plaintext.zeroize();
         callback_result?;
         report.plaintext_bytes = report.plaintext_bytes
