@@ -95,7 +95,7 @@ La nueva aplicación debe reconocer las carpetas y nombres de sesión actuales, 
 La nueva UI debe usar egui vanilla y centrarse en el trabajo. No se deben definir temas propios, paletas, colores, tipografías, tamaños de texto, bordes, radios, sombras, estilos de botones ni espaciados globales. Usar los widgets, layouts, contenedores y estilos predeterminados de egui. Solo se permiten los elementos estructurales necesarios para organizar las vistas y los controles funcionales.
 
 - Navegación persistente: Estudio, Biblioteca, Transcripciones, Ajustes y Registro.
-- Estudio: estado de captura, micrófono, audio del sistema, niveles, temporizador y transporte.
+- Estudio: estado de captura, selección y actualización de dispositivos de micrófono, audio del sistema, niveles, temporizador y transporte.
 - Biblioteca: lista filtrable de sesiones y panel de detalle.
 - Transcripciones: visor sincronizado con marcas de tiempo, búsqueda y exportación.
 - Ajustes: dispositivos, rutas, Whisper, seguridad y retención.
