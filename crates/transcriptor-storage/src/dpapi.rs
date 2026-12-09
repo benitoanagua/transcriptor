@@ -350,6 +350,19 @@ mod tests {
     }
 
     #[test]
+    fn private_session_directory_is_new_and_rejects_existing_paths() {
+        let temporary_root = tempfile::tempdir().unwrap();
+        let path = temporary_root.path().join("private-session");
+        let directory = PrivateSessionDirectory::create(&path).unwrap();
+        assert_eq!(directory.path(), path);
+        assert!(directory.path().is_dir());
+        assert!(matches!(
+            PrivateSessionDirectory::create(&path),
+            Err(ContainerError::Io(ref error)) if error.kind() == io::ErrorKind::AlreadyExists
+        ));
+    }
+
+    #[test]
     fn protected_dual_track_session_persists_recoverable_dpapi_keys() {
         let temporary_root = tempfile::tempdir().unwrap();
         let directory = PrivateSessionDirectory::create(temporary_root.path().join("session")).unwrap();
@@ -357,7 +370,7 @@ mod tests {
         let microphone_key = DataKey::generate().unwrap();
         let system_key = DataKey::generate().unwrap();
         let mut session = super::super::DualTrackWriter::create_protected(
-            directory.path(),
+            &directory,
             session_id,
             microphone_key,
             super::super::AudioFormat::new(48_000, 1, super::super::SampleFormat::I16),
