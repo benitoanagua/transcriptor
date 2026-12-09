@@ -3,6 +3,10 @@ use std::ffi::c_void;
 use std::io;
 use std::ptr::{null, null_mut};
 use std::slice;
+use std::path::{Component, Path, PathBuf};
+use std::os::windows::fs::MetadataExt;
+
+use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
 
 use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::Security::Cryptography::{
@@ -10,7 +14,137 @@ use windows_sys::Win32::Security::Cryptography::{
 };
 use zeroize::Zeroize;
 
-use super::DataKey;
+
+use super::{ContainerError, DataKey};
+
+/// A session directory created with a protected, inheritable NTFS DACL.
+///
+/// The directory must be created through this type before encrypted tracks and
+/// DPAPI envelopes are written. This is not yet a race-free path capability:
+/// ancestor replacement/reparse-point races still require handle-relative I/O.
+pub struct PrivateSessionDirectory {
+    path: PathBuf,
+}
+
+impl PrivateSessionDirectory {
+    /// Creates a new directory whose DACL grants full access only to its owner
+    /// and LocalSystem. Child files and subdirectories inherit the protected DACL.
+    pub fn create(path: impl AsRef<Path>) -> Result<Self, ContainerError> {
+        let path = path.as_ref();
+        let parent = path.parent().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "session directory must have a parent")
+        })?;
+        validate_directory_parent(parent)?;
+        if path.file_name().is_none() || matches!(
+            path.components().next_back(),
+            Some(Component::CurDir | Component::ParentDir)
+        ) {
+            return Err(ContainerError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "session directory must end in a normal path component",
+            )));
+        }
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => return Err(ContainerError::Io(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "session directory already exists",
+            ))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(ContainerError::Io(error)),
+        }
+
+        let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let sddl: Vec<u16> = "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)"
+            .encode_utf16().chain(Some(0)).collect();
+        let mut descriptor = std::ptr::null_mut();
+        // SAFETY: both UTF-16 strings are NUL-terminated and descriptor is a valid out pointer.
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(), 1, &mut descriptor, std::ptr::null_mut(),
+            )
+        };
+        if converted == 0 {
+            return Err(ContainerError::Io(io::Error::last_os_error()));
+        }
+
+        let attributes = SecurityAttributes {
+            length: std::mem::size_of::<SecurityAttributes>() as u32,
+            security_descriptor: descriptor,
+            inherit_handle: 0,
+        };
+        // SECURITY_ATTRIBUTES is passed only for the duration of CreateDirectoryW.
+        let created = unsafe {
+            CreateDirectoryW(
+                wide_path.as_ptr(),
+                (&attributes as *const SecurityAttributes).cast(),
+            )
+        };
+        let creation_error = if created == 0 {
+            Some(io::Error::last_os_error())
+        } else {
+            None
+        };
+        // SAFETY: the descriptor was allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
+        unsafe { LocalFree(descriptor.cast()); }
+        if let Some(error) = creation_error {
+            return Err(ContainerError::Io(error));
+        }
+
+        Ok(Self { path: path.to_path_buf() })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+#[repr(C)]
+struct SecurityAttributes {
+    length: u32,
+    security_descriptor: *mut c_void,
+    inherit_handle: i32,
+}
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        string_security_descriptor: *const u16,
+        string_sd_revision: u32,
+        security_descriptor: *mut *mut c_void,
+        security_descriptor_size: *mut u32,
+    ) -> i32;
+}
+
+fn validate_directory_parent(parent: &Path) -> Result<(), ContainerError> {
+    if !parent.is_absolute() {
+        return Err(ContainerError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "session directory parent must be absolute",
+        )));
+    }
+    let mut current = PathBuf::new();
+    for component in parent.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => current.push(component.as_os_str()),
+            Component::Normal(part) => current.push(part),
+            Component::CurDir => continue,
+            Component::ParentDir => {
+                return Err(ContainerError::Io(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "parent traversal is not allowed in session paths",
+                )));
+            }
+        }
+        let metadata = std::fs::symlink_metadata(&current)?;
+        if !metadata.is_dir() || metadata.file_attributes() & 0x400 != 0 {
+            return Err(ContainerError::Io(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "session directory parent contains a non-directory or reparse point",
+            )));
+        }
+    }
+    Ok(())
+}
 
 #[derive(Debug)]
 pub enum DpapiError {
@@ -70,7 +204,7 @@ impl super::DualTrackWriter {
     /// Creates a dual-track session and persists both per-file keys protected
     /// with DPAPI CurrentUser before the caller can append audio.
     pub fn create_protected(
-        directory: impl AsRef<std::path::Path>,
+        directory: &PrivateSessionDirectory,
         session_id: [u8; 16],
         microphone_key: DataKey,
         microphone_format: super::AudioFormat,
@@ -85,15 +219,15 @@ impl super::DualTrackWriter {
         // The session marker is created before any key metadata. If either
         // envelope write fails, dropping this writer leaves the session incomplete.
         let writer = Self::create(
-            directory.as_ref(),
+            &directory,
             session_id,
             microphone_key,
             microphone_format,
             system_audio_key,
             system_audio_format,
         )?;
-        write_atomic_envelope(&directory.as_ref().join("yo.key"), &microphone_envelope)?;
-        write_atomic_envelope(&directory.as_ref().join("cliente.key"), &system_audio_envelope)?;
+        write_atomic_envelope(&directory.path().join("yo.key"), &microphone_envelope)?;
+        write_atomic_envelope(&directory.path().join("cliente.key"), &system_audio_envelope)?;
         Ok(writer)
     }
 }
@@ -213,7 +347,8 @@ mod tests {
 
     #[test]
     fn protected_dual_track_session_persists_recoverable_dpapi_keys() {
-        let directory = tempfile::tempdir().unwrap();
+        let temporary_root = tempfile::tempdir().unwrap();
+        let directory = PrivateSessionDirectory::create(temporary_root.path().join("session")).unwrap();
         let session_id = [0x62; 16];
         let microphone_key = DataKey::generate().unwrap();
         let system_key = DataKey::generate().unwrap();
