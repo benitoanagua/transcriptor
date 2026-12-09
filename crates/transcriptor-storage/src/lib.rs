@@ -879,4 +879,4 @@ mod tests {
 #[cfg(windows)]
 mod dpapi;
 #[cfg(windows)]
-pub use dpapi::DpapiError;
+pub use dpapi::{DpapiError, PrivateSessionDirectory};
