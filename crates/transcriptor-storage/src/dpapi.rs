@@ -126,7 +126,10 @@ fn validate_directory_parent(parent: &Path) -> Result<(), ContainerError> {
     let mut current = PathBuf::new();
     for component in parent.components() {
         match component {
-            Component::Prefix(_) | Component::RootDir => current.push(component.as_os_str()),
+            Component::Prefix(_) | Component::RootDir => {
+                current.push(component.as_os_str());
+                continue;
+            }
             Component::Normal(part) => current.push(part),
             Component::CurDir => continue,
             Component::ParentDir => {
