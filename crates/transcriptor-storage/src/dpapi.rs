@@ -4,6 +4,7 @@ use std::io;
 use std::ptr::{null, null_mut};
 use std::slice;
 use std::path::{Component, Path, PathBuf};
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 
 use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
@@ -219,7 +220,7 @@ impl super::DualTrackWriter {
         // The session marker is created before any key metadata. If either
         // envelope write fails, dropping this writer leaves the session incomplete.
         let writer = Self::create(
-            &directory,
+            directory.path(),
             session_id,
             microphone_key,
             microphone_format,
