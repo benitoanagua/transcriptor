@@ -88,3 +88,17 @@ El borrado normal de archivos no equivale a borrado seguro o forense. Una interr
 Antes de grabar, informa a las personas involucradas y confirma que tienes autorización. Define plazos de conservación, protege las copias de seguridad y elimina sesiones cuando ya no sean necesarias. Las obligaciones legales dependen de la jurisdicción y del contexto de uso.
 
 Para reportar vulnerabilidades, utiliza GitHub Private Vulnerability Reporting en la pestaña Security del repositorio.
+
+### Límite de las garantías documentadas de Windows
+
+La implementación handle-relative debe distinguir entre una primitiva disponible y una garantía de seguridad documentada:
+
+- Microsoft documenta que `NtCreateFile` interpreta `ObjectName` relativo a `RootDirectory` cuando este no es nulo, y describe `RootDirectory` como un handle de directorio obtenido mediante una llamada previa a `NtCreateFile`.
+- La página de `NtCreateFile` para user mode enumera `0` y `OBJ_CASE_INSENSITIVE` para `OBJECT_ATTRIBUTES.Attributes`; no enumera `OBJ_DONT_REPARSE`. Aunque la documentación general de `OBJECT_ATTRIBUTES` describe esa bandera, no se debe asumir compatibilidad universal sin delimitar versiones y probarla.
+- Una respuesta de Microsoft Q&A del 3 de noviembre de 2026 indica que no encontró un contrato publicado que defina el orden atómico entre una apertura relativa y un rename/reemplazo concurrente. Por tanto, pasar pruebas de estrés no demuestra por sí solo la garantía requerida para producción.
+
+Referencias técnicas:
+- [NtCreateFile — Microsoft Learn](https://learn.microsoft.com/windows/win32/api/winternl/nf-winternl-ntcreatefile)
+- [Is NtCreateFile with RootDirectory race-safe against concurrent NTFS directory replacement? — Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/6059091/is-ntcreatefile-with-rootdirectory-race-safe-again)
+
+Consecuencia para Transcriptor: no aceptar una implementación que simplemente cambie `PathBuf` por un handle y use `NtCreateFile` con `OBJ_DONT_REPARSE` como prueba suficiente. Antes de cerrar este gate hay que documentar el ancla inicial de confianza, las opciones compatibles por versión, los modos de compartición de los handles y el comportamiento ante rename/reparse concurrentes. Si la garantía de aislamiento requerida no puede sostenerse con contratos públicos y pruebas adversariales en las versiones Windows soportadas, la grabación debe permanecer deshabilitada.
