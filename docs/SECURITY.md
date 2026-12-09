@@ -18,9 +18,13 @@ En desarrollo en el PR #75 (todavía no fusionado; la grabación sigue deshabili
 - Protección DPAPI CurrentUser y sobres versionados `yo.key` / `cliente.key`.
 - Publicación atómica de pistas, marcador `.recording-incomplete` y recuperación de prefijos cifrados autenticados.
 
+Implementado parcialmente en el PR #75:
+- Creación Windows de carpetas de sesión nuevas con DACL protegida (control total para propietario y LocalSystem), protegida de la herencia del padre y heredable por archivos/subdirectorios.
+- Rechazo de volúmenes que no sean NTFS y comprobación previa de puntos de reanálisis en los componentes padre.
+
 Todavía no implementado ni validado:
-- ACL NTFS restrictivas para carpetas de sesión y temporales.
-- Rechazo robusto de enlaces y puntos de reanálisis sin condiciones de carrera.
+- Operaciones relativas a handles para cerrar la carrera entre comprobación y uso, y evitar sustitución concurrente de ancestros/reparse points.
+- Verificación de ACL restrictivas al abrir carpetas existentes o sesiones recuperadas.
 - Sincronización durable del directorio y recuperación transaccional completa tras cortes de energía.
 - Migración/lectura de sesiones heredadas y leases de biblioteca.
 - Integración completa con la UI y validación en hardware físico.
