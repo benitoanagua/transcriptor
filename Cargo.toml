@@ -4,6 +4,7 @@ members = [
     "crates/transcriptor-ui",
     "crates/transcriptor-audio",
     "crates/transcriptor-core",
+    "crates/transcriptor-storage",
 ]
 resolver = "3"
 

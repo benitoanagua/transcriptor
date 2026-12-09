@@ -2,7 +2,7 @@
 
 Aplicación de escritorio **local-first para Windows**, migrada a Rust con una interfaz nativa egui/eframe. El objetivo es capturar micrófono y audio del sistema en pistas separadas, proteger las sesiones localmente y transcribirlas con Whisper.cpp sin enviar audio a servicios remotos.
 
-> **Estado de desarrollo:** migración activa. El shell egui, el dominio de sesiones y los adaptadores iniciales CPAL/WASAPI están en el repositorio. La coordinación de ambas capturas se está incorporando en el [PR #73](https://github.com/benitoanagua/transcriptor/pull/73). La persistencia cifrada, la sincronización temporal validada y la integración de la grabación en la UI todavía no están terminadas. El botón de grabación permanece deshabilitado.
+ > **Estado de desarrollo:** migración activa. La captura dual CPAL/WASAPI y la línea temporal compartida QPC ya están integradas en `main` (PR #73 y #74). El contenedor cifrado v2, DPAPI CurrentUser y la escritura/recuperación por bloques están en desarrollo en el [PR #75](https://github.com/benitoanagua/transcriptor/pull/75). La integración con ACL NTFS, la biblioteca y la UI, además de la validación con hardware real, siguen pendientes. El botón de grabación permanece deshabilitado.
 
 ## Workspace
 
@@ -10,6 +10,7 @@ Aplicación de escritorio **local-first para Windows**, migrada a Rust con una i
 - `transcriptor-ui`: interfaz nativa egui/eframe.
 - `transcriptor-core`: ciclo de vida y reglas de sesión.
 - `transcriptor-audio`: inventario y adaptadores de captura CPAL/WASAPI.
+- `transcriptor-storage`: contenedor AES-256-GCM, protección de claves y persistencia por pistas (en PR #75).
 
 No se mantienen implementaciones paralelas de Avalonia/.NET dentro del workspace Rust.
 
@@ -42,6 +43,7 @@ La CI ejecuta Clippy, check y tests en Windows. Esto comprueba compilación y pr
 - [UX/UI de referencia](docs/especificacion/04-ux-ui-spectrum.md)
 - [Trazabilidad](docs/especificacion/trazabilidad.md)
 - [Seguridad y estado real de implementación](docs/SECURITY.md)
+- [Formato del contenedor cifrado v2](docs/ENCRYPTED-CONTAINER-V2.md)
 - [Validación de hardware pendiente](docs/HARDWARE-VALIDATION.md)
 - [Contribuir](CONTRIBUTING.md)
 - [Historial de cambios](CHANGELOG.md)
