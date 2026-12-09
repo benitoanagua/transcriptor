@@ -31,6 +31,40 @@ Todavía no implementado ni validado:
 
 Por estas razones, la UI mantiene deshabilitado el inicio de grabación. No se deben guardar grabaciones reales con esta versión de desarrollo, aunque el PR #75 pase CI: las pruebas automatizadas no sustituyen la validación de ACL, recuperación, perfil DPAPI y hardware real.
 
+## Auditoría del directorio privado y criterio de cierre
+
+La carpeta privada creada por `PrivateSessionDirectory::create` aplica una DACL protegida, pero el objeto Rust conserva actualmente una ruta (`PathBuf`), no una capacidad respaldada por un handle. Por tanto, no se debe interpretar que el directorio queda fijado contra renombrados o sustituciones después de crearlo.
+
+En el flujo actual de `DualTrackWriter::create_protected`, estas operaciones siguen resolviendo nombres mediante rutas:
+- creación del marcador `.recording-incomplete`;
+- creación de temporales y publicación de `yo.trn` / `cliente.trn`;
+- publicación de los sobres `yo.key` / `cliente.key`;
+- eliminación del marcador al completar las dos pistas.
+
+La comprobación previa de ancestros y reparse points es útil como defensa adicional, pero no cierra la ventana TOCTOU entre validar y abrir/crear. Tampoco basta con abrir y retener un handle del directorio si las operaciones posteriores vuelven a utilizar rutas absolutas.
+
+### Contrato requerido para la implementación handle-relative
+
+No se debe habilitar grabación hasta que el almacenamiento cumpla todos estos puntos:
+
+1. Abrir el volumen y recorrer cada componente desde su raíz mediante handles; cada componente debe abrirse relativo al handle del padre, sin seguir reparse points.
+2. Verificar por handle que cada componente es un directorio normal, que pertenece al volumen NTFS esperado y que la carpeta de sesión tiene la DACL protegida requerida.
+3. Conservar el handle de la carpeta de sesión durante toda su vida útil. El objeto de sesión debe ser una capacidad no clonable; no debe exponer una ruta que el escritor vuelva a resolver.
+4. Crear marcador, sobres de claves y temporales de pistas relativos a ese handle. Publicar, renombrar y eliminar también de forma relativa al mismo directorio fijado.
+5. Rechazar enlaces, junctions, mount points, sustituciones de componentes, colisiones de nombres y cualquier fallback a operaciones path-based.
+6. Mantener la política de no sobrescritura y la publicación atómica; los errores de cualquier operación deben conservar la sesión como incompleta.
+
+### Pruebas de aceptación Windows
+
+- Sustituir o renombrar un ancestro después de abrir la capacidad no debe redirigir escrituras fuera del directorio fijado.
+- Un junction/reparse point introducido en cualquier componente debe provocar rechazo.
+- Un destino preexistente nunca debe sobrescribirse.
+- Las ACL efectivas del directorio y de los archivos hijos deben corresponder a propietario y LocalSystem, con herencia protegida.
+- Las operaciones de escritura, finalización y recuperación deben continuar funcionando si el nombre visible de la carpeta cambia después de abrirla.
+- Las pruebas deben ejecutarse en NTFS en Windows; una compilación cruzada o tests en otro sistema no satisfacen este criterio.
+
+Hasta que todo lo anterior esté implementado y probado, `PrivateSessionDirectory` sigue siendo una validación parcial de creación, no una frontera de seguridad completa.
+
 ## Requisitos no negociables
 
 - No escribir nuevas grabaciones en WAV u otros formatos sin cifrar.
