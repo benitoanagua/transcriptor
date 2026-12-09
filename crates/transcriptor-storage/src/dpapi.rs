@@ -13,7 +13,7 @@ use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 
 use super::{ContainerError, DataKey};
@@ -365,11 +365,14 @@ impl DataKey {
         if output.blob.cbData != 32 || output.blob.pbData.is_null() {
             return Err(DpapiError::InvalidKeyLength(output.blob.cbData as usize));
         }
-        let mut bytes = output.copy_to_vec();
-        let key: [u8; 32] = bytes.as_slice().try_into()
+        // Keep the intermediate plaintext copy under RAII zeroization so
+        // every early-return path wipes it, not only the successful conversion.
+        let bytes = Zeroizing::new(output.copy_to_vec());
+        let mut key: [u8; 32] = bytes.as_slice().try_into()
             .map_err(|_| DpapiError::InvalidKeyLength(bytes.len()))?;
-        bytes.zeroize();
-        Ok(DataKey::from_bytes(key))
+        let data_key = DataKey::from_bytes(key);
+        key.zeroize();
+        Ok(data_key)
     }
 }
 
