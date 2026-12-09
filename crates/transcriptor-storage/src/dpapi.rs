@@ -4,10 +4,10 @@ use std::io;
 use std::ptr::{null, null_mut};
 use std::slice;
 use std::path::{Component, Path, PathBuf};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 
-use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, GetVolumeInformationW, GetVolumePathNameW};
 
 use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::Security::Cryptography::{
@@ -36,6 +36,7 @@ impl PrivateSessionDirectory {
             io::Error::new(io::ErrorKind::InvalidInput, "session directory must have a parent")
         })?;
         validate_directory_parent(parent)?;
+        ensure_ntfs_volume(parent)?;
         if path.file_name().is_none() || matches!(
             path.components().next_back(),
             Some(Component::CurDir | Component::ParentDir)
@@ -114,6 +115,46 @@ unsafe extern "system" {
         security_descriptor: *mut *mut c_void,
         security_descriptor_size: *mut u32,
     ) -> i32;
+}
+
+
+fn ensure_ntfs_volume(path: &Path) -> Result<(), ContainerError> {
+    let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut volume_root = [0_u16; 32_768];
+    // SAFETY: input is NUL-terminated and output points to a writable fixed-size buffer.
+    let found = unsafe {
+        GetVolumePathNameW(wide_path.as_ptr(), volume_root.as_mut_ptr(), volume_root.len() as u32)
+    };
+    if found == 0 {
+        return Err(ContainerError::Io(io::Error::last_os_error()));
+    }
+
+    let mut filesystem = [0_u16; 64];
+    // SAFETY: volume_root is NUL-terminated by the Win32 API and filesystem is writable.
+    let queried = unsafe {
+        GetVolumeInformationW(
+            volume_root.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            filesystem.as_mut_ptr(),
+            filesystem.len() as u32,
+        )
+    };
+    if queried == 0 {
+        return Err(ContainerError::Io(io::Error::last_os_error()));
+    }
+    let end = filesystem.iter().position(|unit| *unit == 0).unwrap_or(filesystem.len());
+    let filesystem = std::ffi::OsString::from_wide(&filesystem[..end]);
+    if !filesystem.to_string_lossy().eq_ignore_ascii_case("NTFS") {
+        return Err(ContainerError::Io(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "encrypted sessions require an NTFS volume with ACL support",
+        )));
+    }
+    Ok(())
 }
 
 fn validate_directory_parent(parent: &Path) -> Result<(), ContainerError> {
