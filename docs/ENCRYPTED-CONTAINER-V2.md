@@ -2,7 +2,7 @@
 
 ## Estado
 
-El crate `transcriptor-storage` implementa el formato de contenedor autenticado, protección de claves DPAPI CurrentUser en Windows, sobres versionados, publicación atómica por pista, coordinación de dos pistas y recuperación de prefijos cifrados autenticados. Esta capa todavía no habilita grabación: faltan ACL NTFS restrictivas, operaciones seguras frente a reparse points y carreras de rutas, durabilidad del directorio ante cortes de energía, integración con `CaptureCoordinator`/biblioteca/UI y validación en hardware Windows real.
+El crate `transcriptor-storage` implementa el formato de contenedor autenticado, protección de claves DPAPI CurrentUser en Windows, sobres versionados, publicación atómica por pista, coordinación de dos pistas y recuperación de prefijos cifrados autenticados. En Windows, `PrivateSessionDirectory::create` crea la carpeta de sesión directamente con una DACL protegida que concede control total al propietario y a LocalSystem, con herencia para archivos y subdirectorios; además exige un volumen NTFS y rechaza componentes padre que ya sean puntos de reanálisis durante la comprobación previa. Esta mejora no elimina carreras entre la comprobación y la creación: todavía faltan operaciones relativas a handles para impedir sustituciones concurrentes de ancestros y reparse points. La grabación sigue deshabilitada hasta completar esas garantías, la durabilidad del directorio ante cortes de energía, la integración con `CaptureCoordinator`/biblioteca/UI y la validación en hardware Windows real.
 
 ## Formato binario
 
@@ -79,6 +79,7 @@ El lector estricto actual rechaza archivos sin marcador final. La recuperación 
 - [x] Persistencia de timestamp QPC por chunk y descriptor PCM autenticado por pista.
 - [x] Marcador `.recording-incomplete` coordinado con la finalización de ambas pistas.
 - [ ] Integración de recuperación con biblioteca y reanudación de sesión.
-- [ ] ACL NTFS y rechazo de reparse points.
+- [x] Creación de carpetas de sesión nuevas con DACL NTFS protegida (propietario + LocalSystem), heredable por temporales, tracks y sobres de clave; rechaza volúmenes no NTFS.
+- [ ] Verificación de ACL para carpetas existentes y operaciones relativas a handles para eliminar carreras y rechazar reparse points de forma robusta.
 - [ ] Integración con CaptureCoordinator y cierre coordinado de dos pistas.
 - [ ] Validación de fallos, disco lleno y cortes de energía en Windows real.
